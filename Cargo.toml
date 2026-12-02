@@ -1,6 +1,6 @@
 [package]
 name = "mic-noise-cancel"
-version = "2.1.1"
+version = "2.2.0"
 edition = "2021"
 description = "Real-time microphone noise suppression for Windows"
 license-file = "LICENSE"
@@ -21,6 +21,12 @@ deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", tag = "v0.5.6
 ndarray = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Meetings: the recording library (the same SQLite file the Python Meeting
+# Summarizer wrote), Whisper for transcription and HTTP for Ollama and the
+# model download.
+rusqlite = { version = "0.43", features = ["bundled", "functions", "collation"] }
+whisper-rs = "0.16"
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 
 [target.'cfg(windows)'.dependencies]
 cpal = { version = "0.18", features = ["realtime"] }
@@ -36,6 +42,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_Globalization",
     "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_UI_Shell_Common",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",

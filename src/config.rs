@@ -47,6 +47,26 @@ pub struct Config {
     pub use_deepfilternet: bool,
     /// How far DeepFilterNet may push noise down; 100 dB means no limit.
     pub deepfilter_limit_db: f32,
+
+    // Meetings
+    /// Where recordings are kept. None means Documents\MeetingSummarizer,
+    /// the Python Meeting Summarizer's folder, so its recordings show up.
+    pub meetings_dir: Option<String>,
+    /// Record the (cleaned) microphone in meetings.
+    pub meetings_record_mic: bool,
+    /// The playback device recorded as "the others". None follows the
+    /// Windows default, "" means the user chose none.
+    pub meetings_speaker: Option<String>,
+    pub transcribe_language: String,
+    /// The language summaries are written in. None follows the UI.
+    pub summary_language: Option<String>,
+    pub ollama_url: String,
+    pub ollama_model: Option<String>,
+    /// "off", "on" or "default" - see summarizer::Think.
+    pub ollama_think: String,
+    pub ollama_context: u32,
+    /// The Python Meeting Summarizer's settings have been carried over.
+    pub meetings_imported: bool,
 }
 
 impl Default for Config {
@@ -75,6 +95,16 @@ impl Default for Config {
             use_rnnoise: true,
             use_deepfilternet: false,
             deepfilter_limit_db: 100.0,
+            meetings_dir: None,
+            meetings_record_mic: true,
+            meetings_speaker: None,
+            transcribe_language: "sv".into(),
+            summary_language: None,
+            ollama_url: "http://127.0.0.1:11434".into(),
+            ollama_model: None,
+            ollama_think: "off".into(),
+            ollama_context: 8192,
+            meetings_imported: false,
         }
     }
 }

@@ -90,6 +90,38 @@ struct Shared {
     failed: AtomicBool,
     params_dirty: AtomicBool,
     params: Mutex<crate::dsp::EnhancerParams>,
+    /// A meeting recording taps the processed microphone here (see `MicTap`).
+    tap_on: AtomicBool,
+    tap: Mutex<Option<AudioRing>>,
+}
+
+/// The cleaned microphone signal - exactly what goes to the cable - for a
+/// meeting recording. 48 kHz mono, collected in a ring the recorder drains.
+/// It lives in the shared state rather than in the streams, so it survives
+/// the engine reopening its devices mid-recording.
+#[derive(Clone)]
+pub struct MicTap {
+    shared: Arc<Shared>,
+}
+
+impl MicTap {
+    pub const RATE: u32 = PROC_RATE;
+
+    pub fn start(&self) {
+        *lock(&self.shared.tap) = Some(AudioRing::new(PROC_RATE as usize * 4));
+        self.shared.tap_on.store(true, Ordering::Release);
+    }
+
+    pub fn stop(&self) {
+        self.shared.tap_on.store(false, Ordering::Release);
+        *lock(&self.shared.tap) = None;
+    }
+
+    pub fn drain(&self, out: &mut Vec<f32>) {
+        if let Some(ring) = lock(&self.shared.tap).as_mut() {
+            ring.drain_into(out);
+        }
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -157,6 +189,8 @@ impl Engine {
             failed: AtomicBool::new(false),
             params_dirty: AtomicBool::new(false),
             params: Mutex::new(cfg.enhancer_params()),
+            tap_on: AtomicBool::new(false),
+            tap: Mutex::new(None),
         });
         Engine {
             cfg: cfg.clone(),
@@ -191,6 +225,10 @@ impl Engine {
             neural: self.neural,
             info: self.info.clone(),
         }
+    }
+
+    pub fn mic_tap(&self) -> MicTap {
+        MicTap { shared: self.shared.clone() }
     }
 
     pub fn start(&mut self) -> bool {
@@ -573,6 +611,11 @@ impl Processor {
                 sink.scratch.iter_mut().for_each(|s| *s *= mon_gain);
             }
             lock(&sink.ring).write(&sink.scratch);
+        }
+        if shared.tap_on.load(Ordering::Relaxed) {
+            if let Some(ring) = lock(&shared.tap).as_mut() {
+                ring.write(&self.hop);
+            }
         }
     }
 }

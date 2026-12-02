@@ -17,8 +17,8 @@ use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, SetProcessWorkingSetSize};
 use windows_sys::Win32::UI::Controls::{
-    InitCommonControlsEx, ICC_BAR_CLASSES, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, ICC_WIN95_CLASSES,
-    INITCOMMONCONTROLSEX,
+    InitCommonControlsEx, ICC_BAR_CLASSES, ICC_DATE_CLASSES, ICC_LISTVIEW_CLASSES, ICC_PROGRESS_CLASS,
+    ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -27,6 +27,11 @@ use crate::devices::{self, Kind};
 use crate::engine::Engine;
 use crate::i18n::{self, t, tf, Lang, S};
 use crate::icon_draw::IconState;
+use crate::meeting::date::format_duration;
+use crate::meeting::jobs::JobRunner;
+use crate::meeting::library::Library;
+use crate::meeting::recorder::Recorder;
+use crate::meeting::window::{self as meetings, MeetingsWindow};
 use crate::neural::NeuralModel;
 use crate::settings::{self, SettingsWindow};
 use crate::tray::{Tray, WM_TRAY};
@@ -36,6 +41,8 @@ use crate::{log_info, log_warn};
 const WM_WAKE: u32 = WM_APP + 2;
 pub const WM_REBUILD_SETTINGS: u32 = WM_APP + 3;
 const WM_STARTUP: u32 = WM_APP + 4;
+const WM_JOBS: u32 = WM_APP + 5;
+const WM_REBUILD_MEETINGS: u32 = WM_APP + 6;
 const TIMER_TICK: usize = 1;
 
 const MAX_DEVICES_IN_MENU: usize = 12;
@@ -46,6 +53,8 @@ const CMD_SETTINGS: u32 = 3;
 const CMD_RESTART: u32 = 4;
 const CMD_QUIT: u32 = 5;
 const CMD_MORE: u32 = 6;
+const CMD_MEETINGS: u32 = 7;
+const CMD_RECORD: u32 = 8;
 const CMD_PRESET: u32 = 10;
 const CMD_LANG: u32 = 20;
 const CMD_NEURAL: u32 = 30;
@@ -57,6 +66,10 @@ pub struct App {
     pub engine: Engine,
     pub hwnd: HWND,
     pub settings: Option<SettingsWindow>,
+    pub meetings: Option<MeetingsWindow>,
+    pub library: Option<Library>,
+    pub recorder: Recorder,
+    pub jobs: Arc<JobRunner>,
     tray: Tray,
     menu_inputs: Vec<String>,
     menu_outputs: Vec<String>,
@@ -112,6 +125,10 @@ impl App {
                 lines.push(tf(S::TrayTipOutput, &[("device", &short(&status.info.output_name, 34))]));
             }
         }
+        if self.recorder.active() {
+            let time = format_duration(self.recorder.elapsed().as_secs_f64());
+            lines.push(tf(S::TrayTipRecording, &[("time", &time)]));
+        }
         self.tray.update(state, &lines.join("\n"));
     }
 
@@ -144,6 +161,10 @@ impl App {
     }
 
     fn shutdown(&mut self) {
+        if let (true, Some(lib)) = (self.recorder.active(), self.library.clone()) {
+            self.recorder.stop(&lib);
+        }
+        self.jobs.shutdown();
         self.engine.stop();
         self.tray.remove();
         config::save(&self.cfg);
@@ -224,6 +245,9 @@ impl App {
         if self.settings.is_some() {
             unsafe { PostMessageW(self.hwnd, WM_REBUILD_SETTINGS, 0, 0) };
         }
+        if self.meetings.is_some() {
+            unsafe { PostMessageW(self.hwnd, WM_REBUILD_MEETINGS, 0, 0) };
+        }
     }
 
     // ---------------------------------------------------------------- menu
@@ -276,6 +300,10 @@ impl App {
             append(menu, if self.cfg.monitor_enabled { MF_CHECKED } else { 0 }, CMD_MONITOR, t(S::TrayMonitor));
             append(menu, MF_SEPARATOR, 0, "");
 
+            append(menu, 0, CMD_MEETINGS, t(S::TrayMeetings));
+            let record = if self.recorder.active() { S::TrayStopRecording } else { S::TrayStartRecording };
+            append(menu, 0, CMD_RECORD, t(record));
+            append(menu, MF_SEPARATOR, 0, "");
             append(menu, 0, CMD_SETTINGS, t(S::TraySettings));
             SetMenuDefaultItem(menu, CMD_SETTINGS, 0);
             let langs = CreatePopupMenu();
@@ -292,14 +320,16 @@ impl App {
         }
     }
 
-    /// Returns true when the app should quit.
-    fn handle_command(&mut self, cmd: u32) -> bool {
+    /// Returns true when the app should quit, and anything to tell the user.
+    fn handle_command(&mut self, cmd: u32) -> (bool, Option<meetings::Popup>) {
         match cmd {
+            CMD_MEETINGS => self.open_meetings(),
+            CMD_RECORD => return (false, self.toggle_recording()),
             CMD_TOGGLE => self.toggle_enabled(),
             CMD_MONITOR => self.toggle_monitor(),
             CMD_SETTINGS | CMD_MORE => self.open_settings(),
             CMD_RESTART => self.restart_audio(),
-            CMD_QUIT => return true,
+            CMD_QUIT => return (true, None),
             c if (CMD_PRESET..CMD_PRESET + 3).contains(&c) => self.set_preset(Preset::ALL[(c - CMD_PRESET) as usize]),
             c if (CMD_LANG..CMD_LANG + 2).contains(&c) => self.set_language(Lang::ALL[(c - CMD_LANG) as usize]),
             c if (CMD_NEURAL..CMD_NEURAL + 3).contains(&c) => {
@@ -317,17 +347,23 @@ impl App {
             }
             _ => {}
         }
-        false
+        (false, None)
     }
 
     fn tick(&mut self) {
         self.engine.watchdog();
+        self.check_recording();
         self.refresh_tray();
         // Safety net: if the settings window died while the App was busy,
         // its WM_DESTROY could not clear it.
         if let Some(s) = &self.settings {
             if unsafe { IsWindow(s.hwnd) } == 0 {
                 self.settings = None;
+            }
+        }
+        if let Some(m) = &self.meetings {
+            if unsafe { IsWindow(m.hwnd) } == 0 {
+                self.meetings = None;
             }
         }
     }
@@ -416,12 +452,29 @@ fn show_menu(hwnd: HWND, x: i32, y: i32) {
         DestroyMenu(menu);
         cmd as u32
     };
-    if cmd != 0 && with_app(|app| app.handle_command(cmd)) == Some(true) {
+    if cmd == 0 {
+        return;
+    }
+    let Some((quit_now, popup)) = with_app(|app| app.handle_command(cmd)) else { return };
+    match popup {
+        Some(meetings::Popup::Info(text)) => win::message(hwnd, &text, win::MessageKind::Info),
+        Some(meetings::Popup::Warn(text)) => win::message(hwnd, &text, win::MessageKind::Warning),
+        None => {}
+    }
+    if quit_now {
         quit(hwnd);
     }
 }
 
 fn quit(hwnd: HWND) {
+    // A recording or a running job is lost on quit: ask first.
+    let (recording, jobs) = with_app(|app| (app.recorder.active(), app.jobs.any_active())).unwrap_or_default();
+    if recording && !win::confirm(hwnd, t(S::ConfirmQuitRecording)) {
+        return;
+    }
+    if jobs && !win::confirm(hwnd, t(S::ConfirmQuitJobs)) {
+        return;
+    }
     log_info!("Quit requested");
     // Destroying the hidden window destroys the settings window it owns first.
     unsafe { DestroyWindow(hwnd) };
@@ -462,6 +515,14 @@ unsafe extern "system" fn main_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         }
         WM_REBUILD_SETTINGS => {
             settings::rebuild();
+            0
+        }
+        WM_REBUILD_MEETINGS => {
+            meetings::rebuild();
+            0
+        }
+        WM_JOBS => {
+            with_app(|app| app.on_jobs_finished());
             0
         }
         WM_DESTROY => {
@@ -511,12 +572,21 @@ pub fn main() -> i32 {
         CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
         let icc = INITCOMMONCONTROLSEX {
             dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-            dwICC: ICC_BAR_CLASSES | ICC_TAB_CLASSES | ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES,
+            dwICC: ICC_BAR_CLASSES
+                | ICC_TAB_CLASSES
+                | ICC_STANDARD_CLASSES
+                | ICC_WIN95_CLASSES
+                | ICC_DATE_CLASSES
+                | ICC_LISTVIEW_CLASSES
+                | ICC_PROGRESS_CLASS,
         };
         InitCommonControlsEx(&icc);
     }
 
-    if devices::suggest_defaults(&mut cfg) {
+    let mut changed = devices::suggest_defaults(&mut cfg);
+    // Settings from the separate meeting app, the first time only.
+    changed |= crate::meeting::import_legacy_settings(&mut cfg);
+    if changed {
         config::save(&cfg);
     }
 
@@ -539,6 +609,10 @@ pub fn main() -> i32 {
         PostMessageW(wake_hwnd as HWND, WM_WAKE, 0, 0);
     });
     let engine = Engine::new(&cfg, wake);
+    let jobs_hwnd = hwnd as usize;
+    let jobs = JobRunner::start(Arc::new(move || unsafe {
+        PostMessageW(jobs_hwnd as HWND, WM_JOBS, 0, 0);
+    }));
     let tray = Tray::new(hwnd);
     APP.with(|cell| {
         *cell.borrow_mut() = Some(App {
@@ -546,6 +620,10 @@ pub fn main() -> i32 {
             engine,
             hwnd,
             settings: None,
+            meetings: None,
+            library: None,
+            recorder: Recorder::default(),
+            jobs,
             tray,
             menu_inputs: Vec::new(),
             menu_outputs: Vec::new(),
@@ -560,9 +638,16 @@ pub fn main() -> i32 {
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-            let dlg = settings::current_hwnd();
-            if !dlg.is_null() && IsDialogMessageW(dlg, &msg) != 0 {
-                continue; // Tab / arrow-key navigation in the settings window
+            // Tab / arrow-key navigation in the settings and meetings windows.
+            let mut handled = false;
+            for dlg in [settings::current_hwnd(), meetings::current_hwnd()] {
+                if !dlg.is_null() && (msg.hwnd == dlg || IsChild(dlg, msg.hwnd) != 0) && IsDialogMessageW(dlg, &msg) != 0 {
+                    handled = true;
+                    break;
+                }
+            }
+            if handled {
+                continue;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

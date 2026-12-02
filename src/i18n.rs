@@ -446,6 +446,249 @@ strings! {
         "Closes and reopens the audio streams. Try it if the audio has gone silent or \
          you changed audio device.";
 
+    // ------------------------------------------------------------ meetings: tray
+    TrayMeetings => "Möten...", "Meetings...";
+    TrayStartRecording => "Starta mötesinspelning", "Start recording a meeting";
+    TrayStopRecording => "Stoppa och spara inspelningen", "Stop and save the recording";
+    TrayTipRecording => "Spelar in möte: {time}", "Recording a meeting: {time}";
+
+    // ------------------------------------------------------------ meetings: recording
+    MeetTitle => "Möten - {app}", "Meetings - {app}";
+    MeetNewRecording => "Ny inspelning", "New recording";
+    MeetRecordMic => "Min röst:", "My voice:";
+    MeetMicCleaned => "{device}, brusreducerad", "{device}, noise-reduced";
+    MeetMicRaw =>
+        "{device} (brusreduceringen är inte igång, så rösten spelas in obehandlad)",
+        "{device} (noise reduction is not running, so your voice is recorded as is)";
+    MeetMicNone => "Ingen mikrofon hittades", "No microphone found";
+    MeetSpeaker => "Datorns ljud (de andra):", "Computer sound (the others):";
+    MeetNone => "(inget)", "(none)";
+    MeetName => "Namn (valfritt):", "Name (optional):";
+    MeetStart => "●  Starta inspelning", "●  Start recording";
+    MeetStop => "■  Stoppa och spara", "■  Stop and save";
+    MeetMeterMe => "Du", "You";
+    MeetMeterOthers => "De andra", "Others";
+    MeetHintBoth =>
+        "Både din röst och det datorn spelar upp (mötesdeltagarna i Teams, Zoom och liknande) \
+         spelas in. Inget spelas in förrän du klickar på Starta inspelning.",
+        "Both your voice and what the computer plays (the participants in Teams, Zoom and the \
+         like) are recorded. Nothing is recorded until you click Start recording.";
+    MeetHintMicOnly =>
+        "Bara din röst spelas in. Välj datorns ljud för att få med de andra i mötet.",
+        "Only your voice is recorded. Choose the computer sound to include the others in the meeting.";
+    MeetHintSpeakerOnly => "Bara datorns ljud spelas in, inte din egen röst.", "Only the computer sound is recorded, not your own voice.";
+    MeetHintChoose => "Välj din röst, datorns ljud eller båda.", "Choose your voice, the computer sound or both.";
+    MeetHintRecording =>
+        "Spelar in {time}. Ljudet sparas löpande, så det finns kvar även om datorn stängs av. \
+         Du kan stänga fönstret - inspelningen fortsätter tills du stoppar den här eller i \
+         systemfältet.",
+        "Recording {time}. The audio is saved as it goes, so it survives even if the computer \
+         shuts down. You can close this window - the recording goes on until you stop it here \
+         or from the tray.";
+    MeetUntitled => "Namnlös inspelning", "Untitled recording";
+    HelpMeetMic =>
+        "Spelar in din mikrofon så som de andra i mötet hör den: efter brusreduceringen.",
+        "Records your microphone the way the others in the meeting hear it: after the noise \
+         reduction.";
+    HelpMeetSpeaker =>
+        "Uppspelningsenheten du hör mötet genom. Allt som spelas upp där kommer med i \
+         inspelningen, även notisljud och musik, så stäng av det du inte vill ha med.",
+        "The playback device you hear the meeting through. Everything played there ends up \
+         in the recording, notification sounds and music included, so mute what you don't \
+         want in it.";
+    HelpMeetRescan => "Läser in ljudenheterna igen, till exempel efter att du anslutit hörlurar.", "Reads the audio devices again, for example after you plugged in headphones.";
+
+    // ------------------------------------------------------------ meetings: library
+    MeetSearch => "Sök:", "Search:";
+    MeetFrom => "Från:", "From:";
+    MeetTo => "Till:", "To:";
+    MeetToday => "Idag", "Today";
+    MeetWeek => "7 dagar", "7 days";
+    MeetMonth => "Denna månad", "This month";
+    MeetAllDates => "Alla datum", "All dates";
+    MeetCount => "{count} inspelningar", "{count} recordings";
+    HelpMeetSearch => "Söker i namnen, transkriberingarna och sammanfattningarna.", "Searches the names, transcripts and summaries.";
+    ColName => "Namn", "Name";
+    ColDate => "Datum och tid", "Date and time";
+    ColLength => "Längd", "Length";
+    ColText => "Text", "Text";
+    ColSum => "Samm.", "Sum.";
+    ListRecording => "spelar in", "recording";
+
+    // ------------------------------------------------------------ meetings: details
+    DetailNone => "Välj en inspelning i listan till vänster.", "Choose a recording in the list on the left.";
+    DetailName => "Namn:", "Name:";
+    DetailSaveName => "Spara namn", "Save name";
+    DetailPlay => "Spela upp", "Play";
+    DetailFolder => "Visa i mappen", "Show in folder";
+    DetailExport => "Exportera ljud...", "Export audio...";
+    DetailDelete => "Ta bort", "Delete";
+    TabTranscript => "Transkribering", "Transcript";
+    TabSummary => "Sammanfattning", "Summary";
+    TrLanguage => "Språk i inspelningen:", "Language spoken:";
+    TrStart => "Transkribera", "Transcribe";
+    TrAgain => "Transkribera igen", "Transcribe again";
+    TrEmpty =>
+        "Inspelningen är inte transkriberad ännu. Välj språk och klicka på Transkribera.",
+        "This recording has not been transcribed yet. Choose the language and click Transcribe.";
+    TrNothingHeard => "Inget tal hittades i inspelningen.", "No speech was found in the recording.";
+    TrWaitRecording => "Inspelningen pågår. Stoppa den först, sedan kan du transkribera.", "Still recording. Stop it first, then you can transcribe.";
+    SumModel => "Språkmodell:", "Language model:";
+    SumLanguage => "Skriv på:", "Write in:";
+    SumStart => "Sammanfatta", "Summarise";
+    SumAgain => "Sammanfatta igen", "Summarise again";
+    SumEmpty => "Ingen sammanfattning ännu. Välj språkmodell och klicka på Sammanfatta.", "No summary yet. Choose a language model and click Summarise.";
+    SumNeedsTranscript =>
+        "En sammanfattning görs från transkriberingen, så inspelningen måste transkriberas \
+         först (fliken Transkribering).",
+        "A summary is made from the transcript, so the recording has to be transcribed first \
+         (the Transcript tab).";
+    SumNoModels => "(inga modeller)", "(no models)";
+    HelpSumRefresh => "Frågar Ollama vilka språkmodeller som finns.", "Asks Ollama which language models it has.";
+    LangSv => "Svenska", "Swedish";
+    LangEn => "Engelska", "English";
+    ActionCopy => "Kopiera", "Copy";
+    ActionSaveAs => "Spara som...", "Save as...";
+    ActionCancel => "Avbryt", "Cancel";
+
+    // ------------------------------------------------------------ meetings: jobs
+    JobQueued => "Väntar på sin tur...", "Waiting for its turn...";
+    JobDownloading =>
+        "Laddar ner talmodellen (några hundra MB, bara första gången)...",
+        "Downloading the speech model (a few hundred MB, first time only)...";
+    JobLoading => "Läser in talmodellen...", "Loading the speech model...";
+    JobTranscribing => "Transkriberar...", "Transcribing...";
+    JobSummarizing => "Sammanfattar...", "Summarising...";
+    JobCancelled => "Avbruten.", "Cancelled.";
+    NotifyTranscribed => "Transkriberingen av „{name}“ är klar.", "The transcript of \"{name}\" is ready.";
+    NotifySummarized => "Sammanfattningen av „{name}“ är klar.", "The summary of \"{name}\" is ready.";
+    NotifyJobFailed => "Det gick inte att bearbeta „{name}“. Öppna Möten för detaljer.", "\"{name}\" could not be processed. Open Meetings for details.";
+    NotifyRecordingStopped => "Inspelningen stoppades: {error}", "The recording was stopped: {error}";
+
+    // ------------------------------------------------------------ meetings: files
+    FileTranscript => "transkribering", "transcript";
+    FileSummary => "sammanfattning", "summary";
+    FileText => "Textfiler", "Text files";
+    FileWav => "WAV-ljud", "WAV audio";
+    FileAll => "Alla filer", "All files";
+
+    // ------------------------------------------------------------ meetings: confirmations
+    ConfirmDelete =>
+        "Ta bort „{name}“?\n\nLjudfilen, transkriberingen och sammanfattningen raderas permanent.",
+        "Delete \"{name}\"?\n\nThe audio file, transcript and summary are deleted permanently.";
+    ConfirmRetranscribe =>
+        "Transkribera igen?\n\nDen nuvarande transkriberingen ersätts, och en eventuell \
+         sammanfattning tas bort eftersom den bygger på den gamla texten.",
+        "Transcribe again?\n\nThe current transcript is replaced, and any summary is removed \
+         because it was made from the old text.";
+    ConfirmResummarize => "Sammanfatta igen? Den nuvarande sammanfattningen ersätts.", "Summarise again? The current summary is replaced.";
+    ConfirmQuitRecording => "En inspelning pågår. Vill du stoppa och spara den och avsluta?", "A recording is in progress. Stop and save it, and quit?";
+    ConfirmQuitJobs => "En transkribering eller sammanfattning pågår. Avbryta den och avsluta?", "A transcription or summary is in progress. Cancel it and quit?";
+
+    // ------------------------------------------------------------ meetings: errors
+    ErrNoSource => "Välj din röst, datorns ljud eller båda innan du startar.", "Choose your voice, the computer sound or both before starting.";
+    ErrNoMic => "Mikrofonen hittades inte. Välj en annan i inställningarna.", "The microphone was not found. Choose another in the settings.";
+    ErrNoSpeaker => "Uppspelningsenheten hittades inte. Klicka på ↻ och välj en annan.", "The playback device was not found. Click ↻ and choose another.";
+    ErrMicOpen =>
+        "Mikrofonen kunde inte öppnas. Används den av ett annat program i exklusivt läge?\n\n{detail}",
+        "The microphone could not be opened. Is another program using it in exclusive mode?\n\n{detail}";
+    ErrSpeakerOpen => "Datorns ljud kunde inte spelas in från den valda enheten.\n\n{detail}", "The computer sound could not be recorded from the chosen device.\n\n{detail}";
+    ErrDeviceLost =>
+        "En ljudenhet slutade fungera (urkopplad?). Inspelningen har stoppats och det som \
+         hunnit spelas in är sparat.",
+        "An audio device stopped working (unplugged?). The recording was stopped and what was \
+         captured has been saved.";
+    ErrDiskWrite =>
+        "Ljudet kunde inte skrivas till disken. Är disken full? Inspelningen har stoppats och \
+         det som hunnit spelas in är sparat.",
+        "The audio could not be written to disk. Is the disk full? The recording was stopped \
+         and what was captured has been saved.";
+    ErrLibrary => "Inspelningsbiblioteket gick inte att använda:\n\n{detail}", "The recording library could not be used:\n\n{detail}";
+    ErrStillRecording => "Inspelningen pågår fortfarande. Stoppa den först.", "The recording is still in progress. Stop it first.";
+    ErrMissing => "Inspelningen finns inte längre.", "The recording no longer exists.";
+    ErrBusy => "Något körs redan för den här inspelningen. Vänta tills det är klart.", "Something is already running for this recording. Wait until it is done.";
+    ErrBusyDelete =>
+        "Inspelningen används just nu (inspelning, transkribering eller sammanfattning). Vänta \
+         eller avbryt först.",
+        "The recording is in use right now (recording, transcribing or summarising). Wait or \
+         cancel first.";
+    ErrNotTranscribed => "Inspelningen måste transkriberas innan den kan sammanfattas.", "The recording has to be transcribed before it can be summarised.";
+    ErrNoModel => "Ingen språkmodell är vald. Klicka på ↻ bredvid Språkmodell.", "No language model is selected. Click ↻ next to Language model.";
+    ErrNoModels =>
+        "Ollama körs men har inga modeller. Öppna en terminal och kör till exempel:\n\nollama pull gemma3:4b",
+        "Ollama is running but has no models. Open a terminal and run, for example:\n\nollama pull gemma3:4b";
+    ErrOllamaUnreachable =>
+        "Fick ingen kontakt med Ollama på {url}. Sammanfattningen görs av en lokal språkmodell \
+         i Ollama - installera den från ollama.com och se till att den är igång.\n\n({detail})",
+        "Could not reach Ollama at {url}. Summaries are made by a local language model in \
+         Ollama - install it from ollama.com and make sure it is running.\n\n({detail})";
+    ErrModelMissing => "Ollama har inte den valda modellen. Klicka på ↻ och välj en annan.\n\n({detail})", "Ollama does not have the chosen model. Click ↻ and choose another.\n\n({detail})";
+    ErrOllamaFailed => "Språkmodellen svarade med ett fel: {detail}", "The language model returned an error: {detail}";
+    ErrEmptyTranscript => "Transkriberingen är tom, så det finns inget att sammanfatta.", "The transcript is empty, so there is nothing to summarise.";
+    ErrEmptyAnswer => "Språkmodellen gav inget svar. Prova igen eller välj en annan modell.", "The language model gave no answer. Try again or choose another model.";
+    ErrTranscribeFailed => "Transkriberingen misslyckades: {detail}", "The transcription failed: {detail}";
+    ErrDownloadFailed =>
+        "Talmodellen kunde inte laddas ner från Hugging Face. Har datorn internetanslutning?\n\n({detail})",
+        "The speech model could not be downloaded from Hugging Face. Is the computer connected \
+         to the internet?\n\n({detail})";
+    ErrAudioMissing => "Ljudfilen kunde inte läsas: {detail}", "The audio file could not be read: {detail}";
+    ErrOpenFailed => "Kunde inte öppna: {detail}", "Could not open: {detail}";
+    ErrSaveFailed => "Kunde inte spara: {detail}", "Could not save: {detail}";
+
+    // ------------------------------------------------------------ meetings: settings tab
+    SettingsTabMeetings => "Möten", "Meetings";
+    SetSpeech => "Transkribering", "Transcription";
+    SetModelReady => "{language}: {model} - nedladdad, körs helt lokalt.", "{language}: {model} - downloaded, runs entirely locally.";
+    SetModelMissing => "{language}: {model} - laddas ner första gången, sedan körs den lokalt.", "{language}: {model} - downloaded the first time, then runs locally.";
+    SetModelNote =>
+        "KB-Whisper är tränad på svenska och översätter engelskt tal till svenska, så engelska \
+         transkriberas med originalversionen av Whisper small. Båda körs på processorn.",
+        "KB-Whisper is trained on Swedish and translates English speech into Swedish, so \
+         English is transcribed with the original Whisper small. Both run on the processor.";
+    SetSummary => "Sammanfattning (Ollama)", "Summary (Ollama)";
+    SetOllamaUrl => "Ollama-adress:", "Ollama address:";
+    SetTest => "Testa", "Test";
+    SetTesting => "Frågar Ollama...", "Asking Ollama...";
+    SetTestOk => "Ansluten. {count} modeller: {models}", "Connected. {count} models: {models}";
+    SetThink => "Thinking:", "Thinking:";
+    ThinkOff => "Av - svara direkt (snabbast)", "Off - answer straight away (fastest)";
+    ThinkOn => "På - resonera först", "On - reason first";
+    ThinkDefault => "Modellens standard", "The model's default";
+    SetContext => "Kontextlängd:", "Context length:";
+    SetContextValue => "{tokens} token", "{tokens} tokens";
+    SetStorage => "Lagring", "Storage";
+    SetDataDir => "Inspelningar:", "Recordings:";
+    SetChange => "Ändra...", "Change...";
+    SetOpen => "Öppna", "Open";
+    SetChooseFolder => "Välj mapp för inspelningarna", "Choose a folder for the recordings";
+    SetBusyMove => "Mappen kan inte bytas medan något spelas in eller bearbetas.", "The folder cannot be changed while something is being recorded or processed.";
+    HelpOllamaUrl =>
+        "Sammanfattningar görs av en språkmodell som körs lokalt i Ollama (ollama.com). \
+         Adressen behöver bara ändras om Ollama körs på en annan dator eller port.",
+        "Summaries are made by a language model running locally in Ollama (ollama.com). The \
+         address only needs changing if Ollama runs on another computer or port.";
+    HelpThink =>
+        "Gäller modeller som kan resonera innan de svarar, som qwen3 och deepseek-r1. \
+         Resonemanget visas aldrig i sammanfattningen, men det tar tid. Andra modeller \
+         påverkas inte.",
+        "Applies to models that can reason before answering, such as qwen3 and deepseek-r1. \
+         The reasoning never appears in the summary, but it takes time. Other models are \
+         unaffected.";
+    HelpContext =>
+        "Hur mycket text modellen ser på en gång. Längre möten delas upp i delar som \
+         sammanfattas var för sig. Större värde ger en mer sammanhängande sammanfattning men \
+         kräver mer minne: 32 768 räcker för ungefär en timmes möte i ett svep, men behöver \
+         flera GB extra. Blir det för mycket svarar Ollama med ett minnesfel.",
+        "How much text the model sees at once. Longer meetings are split into parts that are \
+         summarised one by one. A larger value gives a more coherent summary but needs more \
+         memory: 32,768 fits about an hour of meeting in one go, but takes several GB extra. \
+         If it is too much, Ollama answers with an out-of-memory error.";
+    HelpDataDir =>
+        "Mappen med inspelningarna, deras transkriberingar och sammanfattningar. Byter du \
+         mapp flyttas inget: appen visar det som finns i den nya mappen.",
+        "The folder with the recordings, their transcripts and summaries. Changing it moves \
+         nothing: the app shows what is in the new folder.";
+
     // ------------------------------------------------------------ shortcut
     ShortcutDescription => "Brusreducering för mikrofonen", "Microphone noise reduction";
 }
