@@ -106,6 +106,8 @@ Right-click the icon:
 | **Microphone** | Which microphone is read. |
 | **Send to** | Where the cleaned audio goes, normally *CABLE Input*. |
 | **Monitor in headphones** | Lets you hear the result yourself. Useful while tuning, but turn it off afterwards. |
+| **Meetings...** | Opens the meetings window. See [Meetings](#meetings). |
+| **Start / Stop recording** | Records a meeting straight from the tray, with the choices last made in the meetings window. |
 | **Settings...** | Opens the window below. Clicking the icon does the same. |
 | **Språk / Language** | Svenska or English. |
 | **Restart audio** | For when you've changed or plugged in audio hardware. |
@@ -145,6 +147,10 @@ Changes are heard immediately. Everything is saved in
 `%APPDATA%\MicNoiseCancel\config.json`, with the log next to it as `app.log`.
 Esc or *Close* closes the window; the app keeps running in the tray.
 
+The **Meetings** tab shows whether the speech models are downloaded, the Ollama
+address (with a *Test* button), whether reasoning models may think first, how
+much text the model sees at once, and where the recordings are kept.
+
 ### If something sounds wrong
 
 - **Word endings or quiet words get cut off:** raise *Hold time* to 250-350 ms,
@@ -161,6 +167,53 @@ Esc or *Close* closes the window; the app keeps running in the tray.
   above 6 dB:** that was a bug in 2.1.0, fixed in 2.1.1. Update the app.
 
 ---
+
+## Meetings
+
+The app can also record meetings, write them out as text and summarise them.
+Everything runs on your own computer; nothing is sent anywhere.
+
+**Recording.** The meetings window records your microphone and the computer's
+sound together, so both sides of a Teams or Zoom call end up in one file. The
+microphone is the **cleaned** signal while noise reduction runs, so the
+recording has the same quiet background the others hear. Uncheck the
+microphone to record only the computer's sound, or pick *None* as the speaker
+to record only yourself. The two meters show that both sides are coming in.
+Recordings are 16 kHz mono WAV files. Closing the window doesn't stop a
+recording, and the tray tooltip shows how long it has run. If the app or the
+computer crashes, the recording up to that point is kept.
+
+**Library.** Every recording is listed with its name, date, length and whether
+it has been transcribed and summarised. Search finds text in names,
+transcripts and summaries, upper or lower case alike (å, ä and ö
+included), the date fields narrow the list,
+and a click on a column header sorts by it. Rename, play, show in Explorer,
+export or delete a recording from the panel on the right.
+
+**Transcription** uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp),
+built into the program. Swedish uses
+[KB-Whisper small](https://huggingface.co/KBLab/kb-whisper-small) from the
+National Library of Sweden; English uses the original Whisper small, because
+KB-Whisper turns English speech into Swedish. The model (a few hundred MB) is
+downloaded from Hugging Face the first time it's needed and kept in
+`%LOCALAPPDATA%\MicNoiseCancel\models`. Silence is skipped before the model
+runs, which both speeds it up and stops Whisper from inventing text in quiet
+stretches. Transcription runs on the processor.
+
+**Summaries** come from a language model running in
+[Ollama](https://ollama.com), which you install separately and give a model,
+for example `ollama pull qwen3:8b`. The summary has fixed headings (summary, key
+points, decisions, action items, open questions) and is written in Swedish or
+English, whichever you choose next to the button. Long meetings are summarised in parts
+and then put together. The text appears as it's written, and a job can be
+cancelled.
+
+Jobs run one at a time in the background. You can close the window meanwhile,
+and the tray says when a job is done.
+
+**Coming from Meeting Summarizer?** The recordings stay where they are
+(`Documents\MeetingSummarizer`) and show up as they are, and the first start
+carries its settings over (folder, language, Ollama address and model).
 
 ## How it works
 
@@ -269,6 +322,8 @@ GUI framework and no browser engine. A few things keep it small:
   the gate becomes unreliable. Try Balanced, or move the microphone closer.
 - **No echo cancellation.** Use headphones. Speaker sound picked up by the
   microphone is treated like any other sound.
+- **Meeting transcription runs on the processor only.** There is no GPU
+  support.
 - **The automated tests cover the signal processing, not the Windows parts.**
   The test suite runs on any platform, so it checks the DSP, ring buffer,
   resampler, settings and translations, but not the tray, the settings window
@@ -301,6 +356,11 @@ cargo test --release
 - **Settings:** presets, the neural network choice (including files written
   before DeepFilterNet was added), and reading the JSON file the Python version
   wrote, including bad values.
+- **Meetings:** the library (case-insensitive search including å, ä and ö, Swedish sorting,
+  date ranges, renaming, deleting, and reading a database the Python version
+  wrote), WAV writing and crash repair, mixing two sources that drift apart,
+  resampling, finding speech in silence and mapping times back, model file
+  choice, splitting and summarising a long meeting, and the job queue.
 - **Translations:** every string has both languages, with matching
   placeholders. A string missing in one language doesn't even compile.
 
@@ -333,6 +393,15 @@ src/
   icon_draw.rs      the icons, drawn in code
   log.rs            app.log
   win.rs            small Win32 helpers
+  meeting/
+    window.rs       the meetings window
+    recorder.rs     records microphone and computer sound to a WAV file
+    wav.rs          WAV files, resampling and mixing
+    library.rs      the recording library (SQLite)
+    transcriber.rs  model download, speech detection and whisper.cpp
+    summarizer.rs   Ollama and the summary prompts
+    jobs.rs         the background job queue
+    date.rs         dates and durations
 ```
 
 ### Adding or changing text
