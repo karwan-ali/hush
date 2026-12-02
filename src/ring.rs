@@ -75,6 +75,16 @@ impl AudioRing {
         self.advance_read(take);
     }
 
+    /// Move everything buffered to the end of `out`.
+    pub fn drain_into(&mut self, out: &mut Vec<f32>) {
+        let n = self.count;
+        let cap = self.capacity();
+        let first = n.min(cap - self.read);
+        out.extend_from_slice(&self.buf[self.read..self.read + first]);
+        out.extend_from_slice(&self.buf[..n - first]);
+        self.advance_read(n);
+    }
+
     /// Seed the buffer with silence so it starts at its target level.
     pub fn prefill(&mut self, samples: usize) {
         self.insert_silence(samples.min(self.capacity() - self.count));
@@ -190,6 +200,18 @@ mod tests {
         assert_eq!(r.pad(100, 300), 280);
         assert_eq!(r.available(), 300);
         assert_eq!(r.pad(100, 300), 0);
+    }
+
+    #[test]
+    fn drains_everything() {
+        let mut r = AudioRing::new(8);
+        let mut out = Vec::new();
+        r.write(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        r.drain_into(&mut out);
+        r.write(&[7.0, 8.0, 9.0, 10.0]); // wraps
+        r.drain_into(&mut out);
+        assert_eq!(out, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]);
+        assert_eq!(r.available(), 0);
     }
 
     #[test]

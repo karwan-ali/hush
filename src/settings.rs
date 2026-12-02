@@ -17,6 +17,7 @@ use crate::app::{neural_label, preset_label, trim_working_set, with_app, App};
 use crate::config::{self, Config, Preset, APP_TITLE, VERSION};
 use crate::devices::{self, Kind};
 use crate::i18n::{self, t, tf, Lang, S};
+use crate::meeting::summarizer::{SumError, Think, CONTEXT_CHOICES};
 use crate::neural::NeuralModel;
 use crate::win::{self, wide, MessageKind};
 use crate::{autostart, shortcut};
@@ -48,25 +49,37 @@ const ID_GATE: i32 = 1202;
 const ID_AUTOSTART: i32 = 1204;
 const ID_PRESET: i32 = 1301;
 const ID_TAB: i32 = 1401;
+const ID_OLLAMA_URL: i32 = 1501;
+const ID_OLLAMA_TEST: i32 = 1502;
+const ID_THINK: i32 = 1503;
+const ID_CONTEXT: i32 = 1504;
+const ID_DATA_CHANGE: i32 = 1505;
+const ID_DATA_OPEN: i32 = 1506;
+/// The Ollama test's answer, from its worker thread.
+const WM_OLLAMA_TEST: u32 = WM_APP + 30;
+static OLLAMA_TEST: std::sync::Mutex<Option<Result<Vec<String>, String>>> = std::sync::Mutex::new(None);
 
 // Static-control styles and one trackbar message that windows-sys files
 // elsewhere or leaves out.
 const SS_LEFT: u32 = 0x0;
 const SS_RIGHT: u32 = 0x2;
 const SS_NOTIFY: u32 = 0x100;
+const SS_PATHELLIPSIS: u32 = 0x8000;
 const TBM_GETPOS: u32 = WM_USER;
 
 const ALWAYS: u8 = 255;
 const GENERAL: u8 = 0;
 const ADVANCED: u8 = 1;
+const MEETINGS: u8 = 2;
+const PAGES: usize = 3;
 
 const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     r as u32 | (g as u32) << 8 | (b as u32) << 16
 }
-const COL_OK: COLORREF = rgb(0x1f, 0x9d, 0x5f);
-const COL_WARN: COLORREF = rgb(0xc2, 0x76, 0x10);
-const COL_ERR: COLORREF = rgb(0xd0, 0x3a, 0x4b);
-const COL_MUTED: COLORREF = rgb(0x6b, 0x72, 0x80);
+pub(crate) const COL_OK: COLORREF = rgb(0x1f, 0x9d, 0x5f);
+pub(crate) const COL_WARN: COLORREF = rgb(0xc2, 0x76, 0x10);
+pub(crate) const COL_ERR: COLORREF = rgb(0xd0, 0x3a, 0x4b);
+pub(crate) const COL_MUTED: COLORREF = rgb(0x6b, 0x72, 0x80);
 const COL_METER_BG: COLORREF = rgb(0xe3, 0xe6, 0xea);
 const COL_METER_OK: COLORREF = rgb(0x2e, 0xc4, 0x7b);
 const COL_METER_IDLE: COLORREF = rgb(0x9a, 0xa3, 0xaf);
@@ -172,8 +185,8 @@ pub struct SettingsWindow {
     // One child window per tab, holding that tab's controls. Each paints its
     // own background, so switching tabs never leaves the other tab's pixels
     // behind (inside a group box nothing else would repaint them).
-    page_windows: [HWND; 2],
-    page_origin: [(i32, i32); 2], // in pixels, relative to the window
+    page_windows: [HWND; PAGES],
+    page_origin: [(i32, i32); PAGES], // in pixels, relative to the window
     status: HWND,
     status_hint: HWND,
     status_text: (String, String),
@@ -197,6 +210,12 @@ pub struct SettingsWindow {
     autostart_check: HWND,
     shortcut_button: HWND,
     sliders: Vec<Slider>,
+    // Meetings tab
+    model_status: [HWND; 2],
+    ollama_url: HWND,
+    think_combo: HWND,
+    context_combo: HWND,
+    data_dir: HWND,
 }
 
 impl Drop for SettingsWindow {
@@ -308,7 +327,7 @@ impl Builder<'_> {
 
 // --------------------------------------------------------------- level meter
 
-const METER_CLASS: &str = "MicNoiseCancelMeter";
+pub(crate) const METER_CLASS: &str = "MicNoiseCancelMeter";
 
 /// Pack a level and a colour into the meter's user data.
 fn meter_value(level_db: f32, active: bool) -> isize {
@@ -317,7 +336,7 @@ fn meter_value(level_db: f32, active: bool) -> isize {
     (fraction * 1000.0) as isize | colour << 16
 }
 
-fn set_meter(hwnd: HWND, level_db: f32, active: bool) {
+pub(crate) fn set_meter(hwnd: HWND, level_db: f32, active: bool) {
     let v = meter_value(level_db, active);
     unsafe {
         if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != v {
@@ -359,7 +378,7 @@ unsafe extern "system" fn meter_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
 
 // ------------------------------------------------------------- construction
 
-fn register_classes() {
+pub(crate) fn register_classes() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| unsafe {
@@ -413,7 +432,7 @@ unsafe extern "system" fn page_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
 
 /// The window's two fonts. Made once and kept for the life of the process:
 /// two small GDI objects, and no risk of freeing one a control still uses.
-fn ui_fonts(scale: f32) -> (HFONT, HFONT) {
+pub(crate) fn ui_fonts(scale: f32) -> (HFONT, HFONT) {
     thread_local! {
         static FONTS: Cell<(HFONT, HFONT)> = const { Cell::new((std::ptr::null_mut(), std::ptr::null_mut())) };
     }
@@ -443,7 +462,7 @@ fn make_fonts(scale: f32) -> (HFONT, HFONT) {
     }
 }
 
-fn dpi_scale() -> f32 {
+pub(crate) fn dpi_scale() -> f32 {
     unsafe {
         let hdc = GetDC(std::ptr::null_mut());
         let dpi = GetDeviceCaps(hdc, LOGPIXELSY as _);
@@ -543,8 +562,8 @@ impl App {
             apply_pending: false,
             scale,
             tab: std::ptr::null_mut(),
-            page_windows: [std::ptr::null_mut(); 2],
-            page_origin: [(0, 0); 2],
+            page_windows: [std::ptr::null_mut(); PAGES],
+            page_origin: [(0, 0); PAGES],
             status: std::ptr::null_mut(),
             status_hint: std::ptr::null_mut(),
             status_text: Default::default(),
@@ -568,6 +587,11 @@ impl App {
             autostart_check: std::ptr::null_mut(),
             shortcut_button: std::ptr::null_mut(),
             sliders: Vec::new(),
+            model_status: [std::ptr::null_mut(); 2],
+            ollama_url: std::ptr::null_mut(),
+            think_combo: std::ptr::null_mut(),
+            context_combo: std::ptr::null_mut(),
+            data_dir: std::ptr::null_mut(),
         };
         build_controls(&mut win);
         HWND_NOW.with(|c| c.set(hwnd));
@@ -590,8 +614,13 @@ impl App {
             SendMessageW(s.tab, TCM_SETCURSEL, tab, 0);
             // Show the new page before hiding the old one, so the area is
             // never briefly empty.
-            ShowWindow(s.page_windows[tab.min(1)], SW_SHOW);
-            ShowWindow(s.page_windows[1 - tab.min(1)], SW_HIDE);
+            let tab = tab.min(PAGES - 1);
+            ShowWindow(s.page_windows[tab], SW_SHOW);
+            for (i, &page) in s.page_windows.iter().enumerate() {
+                if i != tab {
+                    ShowWindow(page, SW_HIDE);
+                }
+            }
         }
     }
 
@@ -632,6 +661,52 @@ impl App {
         self.sync_neural();
         self.update_cable_hint();
         self.refresh_shortcut_button();
+        self.load_meeting_settings();
+    }
+
+    fn load_meeting_settings(&mut self) {
+        let cfg = self.cfg.clone();
+        let Some(s) = &self.settings else { return };
+        for (i, spec) in crate::meeting::transcriber::MODELS.iter().enumerate() {
+            let language = t(if spec.language == "en" { S::LangEn } else { S::LangSv });
+            let model = spec.repo.rsplit('/').next().unwrap_or(spec.repo);
+            let model = if spec.language == "en" { "Whisper small" } else { model };
+            let key = if crate::meeting::transcriber::installed(spec).is_some() { S::SetModelReady } else { S::SetModelMissing };
+            set_text(s.model_status[i], &tf(key, &[("language", language), ("model", model)]));
+        }
+        if get_text(s.ollama_url) != cfg.ollama_url {
+            set_text(s.ollama_url, &cfg.ollama_url);
+        }
+        let think = Think::ALL.iter().position(|th| th.id() == cfg.ollama_think).unwrap_or(0);
+        unsafe { SendMessageW(s.think_combo, CB_SETCURSEL, think, 0) };
+        let context = CONTEXT_CHOICES.iter().position(|&c| c == cfg.ollama_context).unwrap_or(1);
+        unsafe { SendMessageW(s.context_combo, CB_SETCURSEL, context, 0) };
+        set_text(s.data_dir, &crate::meeting::data_dir(&cfg).display().to_string());
+    }
+
+    /// Ask Ollama for its models on a worker thread; WM_OLLAMA_TEST answers.
+    fn test_ollama(&mut self) {
+        let Some(s) = &self.settings else { return };
+        let url = get_text(s.ollama_url).trim().to_string();
+        set_text(s.status_hint, t(S::SetTesting));
+        let hwnd = s.hwnd as usize;
+        std::thread::spawn(move || {
+            let result = crate::meeting::summarizer::Ollama::new(&url).models().map_err(|e| match e {
+                SumError::Unreachable(d) => tf(S::ErrOllamaUnreachable, &[("url", &url), ("detail", &d)]),
+                other => format!("{other:?}"),
+            });
+            *OLLAMA_TEST.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+            unsafe { PostMessageW(hwnd as HWND, WM_OLLAMA_TEST, 0, 0) };
+        });
+    }
+
+    fn change_data_dir(&mut self, dir: std::path::PathBuf) {
+        let mut cfg = self.cfg.clone();
+        cfg.meetings_dir = Some(dir.display().to_string());
+        self.update_config(cfg);
+        self.library = None; // reopened at the new place on next use
+        self.load_meeting_settings();
+        self.refresh_list();
     }
 
     fn selected_neural(&self) -> Option<NeuralModel> {
@@ -674,6 +749,18 @@ impl App {
             (slider.def.set)(&mut cfg, slider.def.value_at(pos));
         }
         cfg.preset = cfg.detect_preset().map(|p| p.id()).unwrap_or("custom").into();
+        let url = get_text(s.ollama_url).trim().trim_end_matches('/').to_string();
+        if !url.is_empty() {
+            cfg.ollama_url = url;
+        }
+        let think = unsafe { SendMessageW(s.think_combo, CB_GETCURSEL, 0, 0) };
+        if let Some(th) = usize::try_from(think).ok().and_then(|i| Think::ALL.get(i)) {
+            cfg.ollama_think = th.id().into();
+        }
+        let context = unsafe { SendMessageW(s.context_combo, CB_GETCURSEL, 0, 0) };
+        if let Some(&c) = usize::try_from(context).ok().and_then(|i| CONTEXT_CHOICES.get(i)) {
+            cfg.ollama_context = c;
+        }
         cfg
     }
 
@@ -803,7 +890,7 @@ fn build_controls(w: &mut SettingsWindow) {
     let tab_bottom = CLIENT_H - 46;
     let tab_style = WS_TABSTOP | WS_CLIPSIBLINGS;
     let tab = b.make("SysTabControl32", "", tab_style, 10, tab_y, cw - 20, tab_bottom - tab_y, ID_TAB, None);
-    for (i, label) in [S::SettingsTabGeneral, S::SettingsTabAdvanced].into_iter().enumerate() {
+    for (i, label) in [S::SettingsTabGeneral, S::SettingsTabAdvanced, S::SettingsTabMeetings].into_iter().enumerate() {
         let mut text = wide(&format!("  {}  ", t(label)));
         let mut item: TCITEMW = unsafe { std::mem::zeroed() };
         item.mask = TCIF_TEXT;
@@ -820,7 +907,7 @@ fn build_controls(w: &mut SettingsWindow) {
         let (tx, ty) = (b.s(10), b.s(tab_y));
         let (px, py) = (tx + rc.left, ty + rc.top);
         let class = wide(PAGE_CLASS);
-        for i in 0..2 {
+        for i in 0..PAGES {
             b.w.page_windows[i] = CreateWindowExW(
                 WS_EX_CONTROLPARENT, // Tab moves into its controls
                 class.as_ptr(),
@@ -926,6 +1013,43 @@ fn build_controls(w: &mut SettingsWindow) {
     b.make("STATIC", &version, SS_RIGHT, ix + 316, y + 79, iw - 316, 18, ID_MUTED, None);
     debug_assert!(y + 106 <= tab_bottom - 8);
 
+    // --------------------------------------------------------- Meetings
+    b.page = MEETINGS;
+    let mut y = top;
+    b.group(t(S::SetSpeech), x0, y, gw, 122);
+    for i in 0..2 {
+        b.w.model_status[i] = b.make("STATIC", "", SS_LEFT, ix, y + 20 + i as i32 * 20, iw, 18, 0, None);
+    }
+    b.hint(t(S::SetModelNote), ix, y + 64, iw, 52);
+    y += 122 + gap;
+
+    b.group(t(S::SetSummary), x0, y, gw, 112);
+    b.label(t(S::SetOllamaUrl), ix, y + 24, 150, 18, Some(S::HelpOllamaUrl));
+    let url_style = WS_TABSTOP | ES_AUTOHSCROLL as u32 | WS_BORDER;
+    b.w.ollama_url = b.make("EDIT", "", url_style, ix + 156, y + 20, iw - 156 - 88, 23, ID_OLLAMA_URL, Some(S::HelpOllamaUrl));
+    b.button(t(S::SetTest), ix + iw - 80, y + 19, 80, ID_OLLAMA_TEST, S::HelpOllamaUrl);
+    b.label(t(S::SetThink), ix, y + 54, 150, 18, Some(S::HelpThink));
+    let think = b.combo(ix + 156, y + 50, iw - 156, ID_THINK, S::HelpThink);
+    for (key, _) in [(S::ThinkOff, Think::Off), (S::ThinkOn, Think::On), (S::ThinkDefault, Think::Default)] {
+        unsafe { SendMessageW(think, CB_ADDSTRING, 0, wide(t(key)).as_ptr() as LPARAM) };
+    }
+    b.w.think_combo = think;
+    b.label(t(S::SetContext), ix, y + 84, 150, 18, Some(S::HelpContext));
+    let context = b.combo(ix + 156, y + 80, 200, ID_CONTEXT, S::HelpContext);
+    for c in CONTEXT_CHOICES {
+        let text = tf(S::SetContextValue, &[("tokens", &c.to_string())]);
+        unsafe { SendMessageW(context, CB_ADDSTRING, 0, wide(&text).as_ptr() as LPARAM) };
+    }
+    b.w.context_combo = context;
+    y += 112 + gap;
+
+    b.group(t(S::SetStorage), x0, y, gw, 82);
+    b.label(t(S::SetDataDir), ix, y + 22, 150, 18, Some(S::HelpDataDir));
+    b.w.data_dir = b.make("STATIC", "", SS_LEFT | SS_PATHELLIPSIS | SS_NOTIFY, ix + 156, y + 22, iw - 156, 18, ID_MUTED, Some(S::HelpDataDir));
+    b.button(t(S::SetChange), ix + 156, y + 48, 120, ID_DATA_CHANGE, S::HelpDataDir);
+    b.button(t(S::SetOpen), ix + 284, y + 48, 120, ID_DATA_OPEN, S::HelpDataDir);
+    debug_assert!(y + 82 <= tab_bottom - 8);
+
     // ------------------------------------------------------------ Bottom
     b.page = ALWAYS;
     let by = CLIENT_H - 36;
@@ -947,16 +1071,25 @@ fn build_controls(w: &mut SettingsWindow) {
 
 // --------------------------------------------------------- control helpers
 
-fn set_text(hwnd: HWND, text: &str) {
+pub(crate) fn set_text(hwnd: HWND, text: &str) {
     let w = wide(text);
     unsafe { SetWindowTextW(hwnd, w.as_ptr()) };
 }
 
-fn set_check(hwnd: HWND, on: bool) {
+pub(crate) fn get_text(hwnd: HWND) -> String {
+    unsafe {
+        let len = GetWindowTextLengthW(hwnd).max(0) as usize;
+        let mut buf = vec![0u16; len + 1];
+        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+        String::from_utf16_lossy(&buf[..n])
+    }
+}
+
+pub(crate) fn set_check(hwnd: HWND, on: bool) {
     unsafe { SendMessageW(hwnd, BM_SETCHECK, if on { BST_CHECKED as usize } else { BST_UNCHECKED as usize }, 0) };
 }
 
-fn get_check(hwnd: HWND) -> bool {
+pub(crate) fn get_check(hwnd: HWND) -> bool {
     unsafe { SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED as isize }
 }
 
@@ -974,13 +1107,13 @@ fn fill_combo(combo: HWND, items: &[String]) {
 }
 
 /// Point a combobox at the device with the given name, else the first one.
-fn select_combo(combo: HWND, items: &[String], name: Option<&str>) {
+pub(crate) fn select_combo(combo: HWND, items: &[String], name: Option<&str>) {
     let wanted = name.map(|n| n.trim().to_lowercase());
     let index = wanted.and_then(|w| items.iter().position(|i| i.to_lowercase() == w)).unwrap_or(0);
     unsafe { SendMessageW(combo, CB_SETCURSEL, index, 0) };
 }
 
-fn combo_value(combo: HWND, items: &[String]) -> Option<String> {
+pub(crate) fn combo_value(combo: HWND, items: &[String]) -> Option<String> {
     let index = unsafe { SendMessageW(combo, CB_GETCURSEL, 0, 0) };
     usize::try_from(index).ok().and_then(|i| items.get(i).cloned())
 }
@@ -1051,6 +1184,22 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
                     with_app(|app| app.apply());
                 }
                 _ => {}
+            }
+            0
+        }
+        WM_OLLAMA_TEST => {
+            let result = OLLAMA_TEST.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(result) = result {
+                let (text, kind) = match result {
+                    Ok(models) if models.is_empty() => (t(S::ErrNoModels).to_string(), MessageKind::Warning),
+                    Ok(models) => {
+                        let count = models.len().to_string();
+                        (tf(S::SetTestOk, &[("count", &count), ("models", &models.join(", "))]), MessageKind::Info)
+                    }
+                    Err(e) => (e, MessageKind::Warning),
+                };
+                with_app(|app| app.tick_meters()); // puts the status line back
+                win::message(hwnd, &text, kind);
             }
             0
         }
@@ -1145,6 +1294,34 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                 app.update_cable_hint();
                 app.schedule_apply(50);
             });
+        }
+        (ID_OLLAMA_URL, EN_CHANGE) => {
+            with_app(|app| app.schedule_apply(700));
+        }
+        (ID_THINK | ID_CONTEXT, CBN_SELCHANGE_CODE) => {
+            with_app(|app| app.schedule_apply(50));
+        }
+        (ID_OLLAMA_TEST, BN_CLICKED_CODE) => {
+            with_app(|app| {
+                app.apply(); // test what is typed, and keep it
+                app.test_ollama();
+            });
+        }
+        (ID_DATA_CHANGE, BN_CLICKED_CODE) => {
+            let busy = with_app(|app| app.recorder.active() || app.jobs.any_active()).unwrap_or(true);
+            if busy {
+                win::message(hwnd, t(S::SetBusyMove), MessageKind::Warning);
+            } else if let Some(dir) = win::folder_dialog(hwnd, t(S::SetChooseFolder)) {
+                with_app(|app| app.change_data_dir(dir));
+            }
+        }
+        (ID_DATA_OPEN, BN_CLICKED_CODE) => {
+            if let Some(dir) = with_app(|app| crate::meeting::data_dir(&app.cfg)) {
+                let _ = std::fs::create_dir_all(&dir);
+                if !win::shell_open(&dir.display().to_string()) {
+                    win::message(hwnd, &dir.display().to_string(), MessageKind::Info);
+                }
+            }
         }
         (ID_LANG, CBN_SELCHANGE_CODE) => {
             with_app(|app| {
