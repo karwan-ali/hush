@@ -1,0 +1,62 @@
+name: Release
+
+# When a pull request is merged into main, publish the exe that Build already
+# built and tested for it - nothing is built again. A release is only made
+# when Cargo.toml has a version that has no tag yet, so merges that do not
+# bump the version publish nothing.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # creating the tag and the release
+  actions: read # finding and downloading the build artifact
+  pull-requests: read # finding the pull request behind the merge commit
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the version
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$REPO/releases/tags/v$version" --silent 2>/dev/null; then
+            echo "v$version is already released - nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Find the tested build
+        id: build
+        if: steps.version.outputs.new == 'true'
+        run: |
+          head=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" \
+            --jq "[.[] | select(.merged_at != null)][0].head.sha // empty")
+          if [ -z "$head" ]; then
+            echo "::error::$GITHUB_SHA did not come from a merged pull request. Run Build by hand with 'release' ticked instead."
+            exit 1
+          fi
+          run=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$head&status=success&per_page=1" \
+            --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run" ]; then
+            echo "::error::No successful Build run for the pull request's last commit $head. Run Build by hand with 'release' ticked instead."
+            exit 1
+          fi
+          echo "Using Build run $run for $head"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        if: steps.version.outputs.new == 'true'
+        run: |
+          gh run download "${{ steps.build.outputs.run }}" -R "$REPO" -n MicNoiseCancel -D dist
+          version="${{ steps.version.outputs.version }}"
+          gh release create "v$version" dist/MicNoiseCancel.exe -R "$REPO" \
+            --target "$GITHUB_SHA" --title "Mic Noise Cancel $version" --generate-notes
