@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "mic-noise-cancel"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "cpal",
  "deep_filter",
