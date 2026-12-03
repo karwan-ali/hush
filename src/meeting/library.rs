@@ -5,13 +5,14 @@
 //!     library.sqlite3
 //!     recordings/
 //!       2026-09-30_140512/
-//!         audio.wav
+//!         2026-09-30_140512.wav   the recording, named after when it started
 //!         transcript.txt     written when a transcription finishes
 //!         summary.md         written when a summary finishes
 //! ```
 //!
 //! This is the layout and schema the Python Meeting Summarizer used, so its
-//! recordings show up here unchanged. The database is the source of truth for
+//! recordings show up here unchanged. It named every recording `audio.wav`;
+//! such files are still found and played, but new ones carry the start time. The database is the source of truth for
 //! names, transcripts and summaries (so they can be searched); the .txt and
 //! .md files are plain copies for anyone who wants to open them outside the
 //! app. Folder paths are stored relative to the data dir, so the whole folder
@@ -30,7 +31,8 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use super::date::{Date, DateTime};
 
-pub const AUDIO_NAME: &str = "audio.wav";
+/// The file name recordings made before they were named by time used.
+pub const LEGACY_AUDIO_NAME: &str = "audio.wav";
 pub const TRANSCRIPT_NAME: &str = "transcript.txt";
 pub const SUMMARY_NAME: &str = "summary.md";
 
@@ -96,8 +98,17 @@ pub struct Recording {
 }
 
 impl Recording {
+    /// The recording's sound file: `<folder>.wav`, where the folder is named
+    /// after the start time (2026-09-30_140512.wav). A recording from before
+    /// that has `audio.wav` instead.
     pub fn audio_path(&self) -> PathBuf {
-        self.path.join(AUDIO_NAME)
+        let named = self.path.join(format!("{}.wav", self.folder));
+        let legacy = self.path.join(LEGACY_AUDIO_NAME);
+        if !named.exists() && legacy.exists() {
+            legacy
+        } else {
+            named
+        }
     }
     pub fn is_transcribed(&self) -> bool {
         self.transcript.is_some()
@@ -425,6 +436,22 @@ mod tests {
         let old = lib.unfinished().unwrap();
         assert_eq!(old.len(), 1);
         assert_eq!(old[0].created().unwrap().display(), "2026-01-02 03:04");
-        assert_eq!(old[0].audio_path(), dir.join("recordings").join("2026-01-02_030405").join("audio.wav"));
+        let folder = dir.join("recordings").join("2026-01-02_030405");
+        assert_eq!(old[0].audio_path(), folder.join("2026-01-02_030405.wav"));
+        // Its audio.wav is still found.
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("audio.wav"), b"RIFF").unwrap();
+        assert_eq!(old[0].audio_path(), folder.join("audio.wav"));
+    }
+
+    #[test]
+    fn new_recordings_are_named_by_their_start_time() {
+        let dir = crate::testutil::temp_dir("library-names");
+        let lib = Library::open(&dir).unwrap();
+        let at = DateTime::parse("2026-09-30T14:05:12").unwrap();
+        let a = lib.create("", "Mic", at).unwrap();
+        let b = lib.create("", "Mic", at).unwrap();
+        assert_eq!(a.audio_path().file_name().unwrap(), "2026-09-30_140512.wav");
+        assert_eq!(b.audio_path().file_name().unwrap(), "2026-09-30_140512_2.wav");
     }
 }
