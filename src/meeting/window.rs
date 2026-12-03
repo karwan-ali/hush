@@ -88,12 +88,12 @@ const COLUMNS: [(S, i32, SortKey); 5] = [
     (S::ColSum, 46, SortKey::Summarized),
 ];
 
-/// The speech model choices: the engine, and the language Whisper is told.
-/// Canary is one model for every language and keeps the language last used.
-const SPEECH_MODELS: [(S, Engine, Option<&str>); 3] = [
-    (S::ModelWhisperSv, Engine::Whisper, Some("sv")),
-    (S::ModelWhisperEn, Engine::Whisper, Some("en")),
-    (S::ModelCanary, Engine::Canary, None),
+/// The speech model choices: the engine and the language it is told.
+const SPEECH_MODELS: [(S, Engine, &str); 4] = [
+    (S::ModelWhisperSv, Engine::Whisper, "sv"),
+    (S::ModelWhisperEn, Engine::Whisper, "en"),
+    (S::ModelCanarySv, Engine::Canary, "sv"),
+    (S::ModelCanaryEn, Engine::Canary, "en"),
 ];
 
 /// The frames the window paints itself, in pixels: the recording group and
@@ -218,7 +218,7 @@ fn lang_name(code: &str) -> &'static str {
 fn speech_model_index(engine: Engine, language: &str) -> usize {
     SPEECH_MODELS
         .iter()
-        .position(|&(_, e, lang)| e == engine && lang.is_none_or(|l| l == language))
+        .position(|&(_, e, lang)| e == engine && lang == language)
         .unwrap_or(0)
 }
 
@@ -1097,9 +1097,7 @@ impl App {
         };
         if let Some(&(_, engine, language)) = combo_index(w.tr_model).and_then(|i| SPEECH_MODELS.get(i)) {
             cfg.transcribe_engine = engine.id().into();
-            if let Some(language) = language {
-                cfg.transcribe_language = language.into();
-            }
+            cfg.transcribe_language = language.into();
         }
         if let Some(i) = combo_index(w.sum_lang) {
             cfg.summary_language = Some(transcriber::LANGUAGES[i.min(1)].into());

@@ -224,7 +224,8 @@ and a click on a column header sorts by it. Rename, play, show in Explorer,
 export or delete a recording from the panel on the right.
 
 **Transcription.** Pick the speech model: *Whisper small (Swedish)*,
-*Whisper small (English)* or *Canary 1B v2 (multilingual)*. Whisper runs on
+*Whisper small (English)*, *Canary 1B v2 (Swedish)* or *Canary 1B v2
+(English)*. Whisper runs on
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp), built into the
 program. Swedish uses
 [KB-Whisper small](https://huggingface.co/KBLab/kb-whisper-small) from the
@@ -235,7 +236,7 @@ downloaded from Hugging Face the first time it's needed and kept in
 runs, which both speeds it up and stops Whisper from inventing text in quiet
 stretches. Transcription runs on the processor.
 
-The third choice is
+The other two choices are
 [**Canary 1B v2**](https://huggingface.co/nvidia/canary-1b-v2) from NVIDIA.
 It's one multilingual model that handles both Swedish and English, often more
 accurately than Whisper small, but it's larger (about 1 GB, downloaded the
@@ -244,9 +245,7 @@ first time from Ilya Stupakov's
 slower. It runs on the processor through
 [ONNX Runtime](https://onnxruntime.ai), which is built into the program.
 Speech is fed to it in pieces of up to 30 seconds, cut in pauses, and each
-piece becomes one line of the transcript. Canary still needs to be told the
-language: it uses the one last chosen with Whisper (Swedish unless you picked
-*Whisper small (English)*).
+piece becomes one line of the transcript.
 
 **Summaries** come from a language model running in
 [Ollama](https://ollama.com), which you install separately and give a model,

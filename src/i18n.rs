@@ -537,7 +537,8 @@ strings! {
          (about 1 GB) and slower, but often more accurate.";
     ModelWhisperSv => "Whisper small (svenska)", "Whisper small (Swedish)";
     ModelWhisperEn => "Whisper small (engelska)", "Whisper small (English)";
-    ModelCanary => "Canary 1B v2 (flerspråkig)", "Canary 1B v2 (multilingual)";
+    ModelCanarySv => "Canary 1B v2 (svenska)", "Canary 1B v2 (Swedish)";
+    ModelCanaryEn => "Canary 1B v2 (engelska)", "Canary 1B v2 (English)";
     TrAgain => "Transkribera igen", "Transcribe again";
     TrEmpty =>
         "Inspelningen är inte transkriberad ännu. Välj talmodell och klicka på Transkribera.",
