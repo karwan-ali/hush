@@ -551,10 +551,15 @@ fn single_instance() -> bool {
 
 pub fn main() -> i32 {
     let from_startup = std::env::args().any(|a| a == "--startup");
+    // Before config_dir() creates the new, empty folder.
+    let moved = config::migrate_old_dirs();
     let first_run = !config::config_path().exists();
     let log_path = config::config_dir().join("app.log");
     crate::log::init(log_path.clone());
     log_info!("Starting {APP_NAME} {VERSION} (startup={from_startup}, first_run={first_run})");
+    for note in moved {
+        log_info!("{note}");
+    }
 
     let mut cfg = config::load();
     // Before anything can show a message box, so even startup errors are in
@@ -582,6 +587,9 @@ pub fn main() -> i32 {
         };
         InitCommonControlsEx(&icc);
     }
+    // After CoInitializeEx: writing a shortcut needs COM.
+    crate::autostart::migrate_old_entry();
+    crate::shortcut::migrate_old();
 
     let mut changed = devices::suggest_defaults(&mut cfg);
     // Settings from the separate meeting app, the first time only.
@@ -660,7 +668,7 @@ pub fn main() -> i32 {
 fn create_main_window() -> Option<HWND> {
     unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
-        let class = wide("MicNoiseCancelMain");
+        let class = wide("HushMain");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(main_proc),
             hInstance: hinst,

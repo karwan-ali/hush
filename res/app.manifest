@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="MicNoiseCancel" version="2.0.0.0" processorArchitecture="*"/>
-  <description>Mic Noise Cancel</description>
+  <assemblyIdentity type="win32" name="Hush" version="2.0.0.0" processorArchitecture="*"/>
+  <description>Hush</description>
   <dependency>
     <dependentAssembly>
       <!-- Themed controls and the tooltip features the settings window uses. -->

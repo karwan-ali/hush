@@ -6,7 +6,7 @@ use windows_sys::Win32::System::Registry::{
     KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
 };
 
-use crate::config::APP_NAME;
+use crate::config::{APP_NAME, OLD_APP_NAME};
 use crate::win::wide;
 use crate::{log_info, log_warn};
 
@@ -34,8 +34,12 @@ fn command() -> Option<String> {
 }
 
 pub fn is_enabled() -> bool {
+    has_value(APP_NAME)
+}
+
+fn has_value(value_name: &str) -> bool {
     let Some(key) = open(KEY_QUERY_VALUE) else { return false };
-    let name = wide(APP_NAME);
+    let name = wide(value_name);
     let rc = unsafe {
         RegQueryValueExW(key.0, name.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
     };
@@ -65,4 +69,18 @@ pub fn set_enabled(enabled: bool) -> bool {
         log_info!("Autostart disabled");
     }
     true
+}
+
+/// The app used to be called Mic Noise Cancel. If its Run entry is still
+/// there, it points at the old exe: replace it with one for this exe.
+pub fn migrate_old_entry() {
+    if !has_value(OLD_APP_NAME) {
+        return;
+    }
+    if let Some(key) = open(KEY_SET_VALUE) {
+        let name = wide(OLD_APP_NAME);
+        unsafe { RegDeleteValueW(key.0, name.as_ptr()) };
+    }
+    log_info!("Replacing the old {OLD_APP_NAME} autostart entry");
+    set_enabled(true);
 }

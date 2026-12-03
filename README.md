@@ -1,8 +1,14 @@
-# Mic Noise Cancel
+# Hush
 
-Real-time microphone noise suppression for Windows. It lives in the system
-tray, strips background noise out of your microphone and goes completely silent
-between sentences, so the people you talk to hear your voice and little else.
+Real-time microphone noise suppression and meeting notes for Windows. It lives
+in the system tray, strips background noise out of your microphone and goes
+completely silent between sentences, so the people you talk to hear your voice
+and little else. It can also record your meetings, write them out as text and
+summarise them, all on your own computer.
+
+Hush used to be called *Mic Noise Cancel*. See
+[Coming from Mic Noise Cancel?](#coming-from-mic-noise-cancel) if you're
+updating.
 
 The interface is available in **English and Swedish**.
 
@@ -15,12 +21,12 @@ signed kernel driver. The standard way around it, which commercial tools use
 too, is a **virtual audio cable**:
 
 ```
-   Microphone  ──►  Mic Noise Cancel  ──►  CABLE Input
-                                                │
-                                      (the cable, inside Windows)
-                                                │
-                                                ▼
-                      Teams / Zoom / Discord ◄── CABLE Output
+   Microphone  ──►  Hush  ──►  CABLE Input
+                                    │
+                          (the cable, inside Windows)
+                                    │
+                                    ▼
+          Teams / Zoom / Discord ◄── CABLE Output
 ```
 
 1. Install **VB-CABLE** (free) from <https://vb-audio.com/Cable/>. Download it,
@@ -41,12 +47,12 @@ you when the cable is missing and has a button that takes you to the download.
 
 ## Getting started
 
-The app is a single file, `MicNoiseCancel.exe`. There's nothing to install and
+The app is a single file, `Hush.exe`. There's nothing to install and
 nothing else to download.
 
 **Get the program** in one of two ways:
 
-- **Download it:** get `MicNoiseCancel.exe` from the
+- **Download it:** get `Hush.exe` from the
   [latest release](https://github.com/karwan-ali/mic-noise-cancel/releases/latest).
   Windows may show a SmartScreen warning the first time, because the program
   isn't signed. Click *More info → Run anyway*.
@@ -58,7 +64,7 @@ nothing else to download.
   cargo build --release
   ```
 
-  The program ends up in `target\release\MicNoiseCancel.exe`.
+  The program ends up in `target\release\Hush.exe`.
 
 Put the .exe wherever you like, for example in a folder under `Documents`, and
 double-click it.
@@ -72,10 +78,24 @@ The app doesn't open a window when it starts. It goes straight to the system
 tray in the bottom right corner. Click the `^` arrow if the icon is hidden, and
 drag it out if you want to keep it visible.
 
-**Coming from the Python version?** Your settings carry over, since they live in
-the same file. If you had *Start automatically with Windows* turned on, untick
-and tick it again once, so the startup entry points at the new program instead
-of Python.
+### Coming from Mic Noise Cancel?
+
+Download `Hush.exe`, put it where `MicNoiseCancel.exe` was and delete the old
+file. Quit the old app from the tray first. The first time Hush starts, it
+takes over everything the old name left behind:
+
+- your settings, log and downloaded speech models move from
+  `%APPDATA%\MicNoiseCancel` and `%LOCALAPPDATA%\MicNoiseCancel` to the `Hush`
+  folders next to them,
+- *Start automatically with Windows* is moved over and points at `Hush.exe`,
+- *Mic Noise Cancel* shortcuts on the desktop and in the Start Menu are
+  replaced with *Hush* shortcuts.
+
+Your meeting recordings stay where they are.
+
+**Coming from the Python version?** Your settings carry over the same way. If
+you had *Start automatically with Windows* turned on, Hush points it at itself
+instead of Python.
 
 ---
 
@@ -144,7 +164,7 @@ The **Advanced** tab has the controls behind the levels:
 | **Max reduction (DFN)** | How far DeepFilterNet may push the noise down. 100 dB means no limit. Only used with DeepFilterNet. |
 
 Changes are heard immediately. Everything is saved in
-`%APPDATA%\MicNoiseCancel\config.json`, with the log next to it as `app.log`.
+`%APPDATA%\Hush\config.json`, with the log next to it as `app.log`.
 Esc or *Close* closes the window; the app keeps running in the tray.
 
 The **Meetings** tab shows whether the speech models are downloaded, the Ollama
@@ -197,7 +217,7 @@ built into the program. Swedish uses
 National Library of Sweden; English uses the original Whisper small, because
 KB-Whisper turns English speech into Swedish. The model (a few hundred MB) is
 downloaded from Hugging Face the first time it's needed and kept in
-`%LOCALAPPDATA%\MicNoiseCancel\models`. Silence is skipped before the model
+`%LOCALAPPDATA%\Hush\models`. Silence is skipped before the model
 runs, which both speeds it up and stops Whisper from inventing text in quiet
 stretches. Transcription runs on the processor.
 

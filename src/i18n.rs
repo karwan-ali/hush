@@ -700,7 +700,7 @@ strings! {
          nothing: the app shows what is in the new folder.";
 
     // ------------------------------------------------------------ shortcut
-    ShortcutDescription => "Brusreducering för mikrofonen", "Microphone noise reduction";
+    ShortcutDescription => "Brusreducering och möten", "Noise reduction and meetings";
 }
 
 #[cfg(test)]

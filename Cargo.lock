@@ -701,6 +701,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
+name = "hush"
+version = "2.4.0"
+dependencies = [
+ "cpal",
+ "deep_filter",
+ "embed-resource",
+ "ndarray 0.15.6",
+ "nnnoiseless",
+ "ort",
+ "realfft",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "ureq",
+ "whisper-rs",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1093,26 +1113,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "83faa42c0a078c393f6b29d5db232d8be22776a891f8f56e5284faee4a20b327"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "mic-noise-cancel"
-version = "2.3.0"
-dependencies = [
- "cpal",
- "deep_filter",
- "embed-resource",
- "ndarray 0.15.6",
- "nnnoiseless",
- "ort",
- "realfft",
- "rusqlite",
- "serde",
- "serde_json",
- "ureq",
- "whisper-rs",
- "windows",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
