@@ -5,6 +5,7 @@
 //! Ported from the Python Meeting Summarizer, whose library folder and
 //! database this reads and writes unchanged.
 
+pub mod canary;
 pub mod date;
 pub mod jobs;
 pub mod library;

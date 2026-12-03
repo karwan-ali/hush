@@ -58,6 +58,8 @@ pub struct Config {
     /// Windows default, "" means the user chose none.
     pub meetings_speaker: Option<String>,
     pub transcribe_language: String,
+    /// The speech model: "whisper" or "canary" - see transcriber::Engine.
+    pub transcribe_engine: String,
     /// The language summaries are written in. None follows the UI.
     pub summary_language: Option<String>,
     pub ollama_url: String,
@@ -99,6 +101,7 @@ impl Default for Config {
             meetings_record_mic: true,
             meetings_speaker: None,
             transcribe_language: "sv".into(),
+            transcribe_engine: "whisper".into(),
             summary_language: None,
             ollama_url: "http://127.0.0.1:11434".into(),
             ollama_model: None,

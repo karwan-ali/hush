@@ -1,0 +1,16 @@
+<unk> 0
+<|endoftext|> 1
+▁ 2
+<|startofcontext|> 3
+<|startoftranscript|> 4
+<|emo:undefined|> 5
+<|sv|> 6
+<|en|> 7
+<|pnc|> 8
+<|noitn|> 9
+<|notimestamp|> 10
+<|nodiarize|> 11
+▁Hej 12
+, 13
+▁allihop 14
+. 15

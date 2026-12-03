@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::library::Library;
 use super::summarizer::{self, Ollama, SumError, Think};
-use super::transcriber::{self, Stage, TrError};
+use super::transcriber::{self, Engine, Stage, TrError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -60,7 +60,7 @@ pub enum Refusal {
 
 #[derive(Clone, Debug)]
 pub enum Params {
-    Transcribe { language: String },
+    Transcribe { engine: Engine, language: String },
     Summarize { url: String, model: String, language: String, think: Think, context: u32 },
 }
 
@@ -180,12 +180,12 @@ impl JobRunner {
         runner
     }
 
-    pub fn transcribe(&self, lib: &Library, rec_id: i64, language: &str) -> Result<Arc<Job>, Refusal> {
+    pub fn transcribe(&self, lib: &Library, rec_id: i64, engine: Engine, language: &str) -> Result<Arc<Job>, Refusal> {
         let rec = self.startable(lib, rec_id)?;
         if rec.is_recording() {
             return Err(Refusal::StillRecording);
         }
-        Ok(self.submit(lib, Kind::Transcribe, rec_id, Params::Transcribe { language: language.into() }))
+        Ok(self.submit(lib, Kind::Transcribe, rec_id, Params::Transcribe { engine, language: language.into() }))
     }
 
     pub fn summarize(
@@ -301,10 +301,11 @@ impl JobRunner {
 
 fn run(job: &Job) -> Result<(), JobError> {
     match &job.params {
-        Params::Transcribe { language } => {
+        Params::Transcribe { engine, language } => {
             let rec = job.lib.get(job.rec_id).map_err(JobError::Library)?.ok_or_else(|| JobError::Library("missing".into()))?;
             let segments = transcriber::transcribe(
                 &rec.audio_path(),
+                *engine,
                 language,
                 &mut |stage| {
                     let step = match stage {
@@ -361,8 +362,8 @@ mod tests {
         let runner = JobRunner::start(Arc::new(move || {
             n.fetch_add(1, Ordering::Relaxed);
         }));
-        assert_eq!(runner.transcribe(&lib, rec.id, "sv").err(), Some(Refusal::StillRecording));
-        assert_eq!(runner.transcribe(&lib, 999, "sv").err(), Some(Refusal::Missing));
+        assert_eq!(runner.transcribe(&lib, rec.id, Engine::Whisper, "sv").err(), Some(Refusal::StillRecording));
+        assert_eq!(runner.transcribe(&lib, 999, Engine::Whisper, "sv").err(), Some(Refusal::Missing));
         assert_eq!(
             runner.summarize(&lib, rec.id, "http://127.0.0.1:9", "m", "sv", Think::Off, 8192).err(),
             Some(Refusal::NotTranscribed)

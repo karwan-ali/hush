@@ -14,6 +14,17 @@ fn main() {
         return;
     }
 
+    // ONNX Runtime (for Canary) is linked statically from a build that also
+    // has the DirectML GPU backend, which the app never uses. Delay-loading
+    // its DLLs means Windows only looks for them if they are called, so the
+    // app starts even where DirectML.dll is missing (before Windows 10 1903).
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for dll in ["DirectML.dll", "d3d12.dll", "dxgi.dll"] {
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
+        }
+        println!("cargo:rustc-link-lib=delayimp");
+    }
+
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let ico = out.join("app.ico");
     std::fs::write(&ico, icon_draw::ico_file(&[16, 20, 24, 32, 40, 48, 64, 128])).unwrap();

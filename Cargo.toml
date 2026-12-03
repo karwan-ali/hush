@@ -1,6 +1,6 @@
 [package]
 name = "mic-noise-cancel"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 description = "Real-time microphone noise suppression for Windows"
 license-file = "LICENSE"
@@ -26,6 +26,11 @@ serde_json = "1"
 # model download.
 rusqlite = { version = "0.43", features = ["bundled", "functions", "collation"] }
 whisper-rs = "0.16"
+# ONNX Runtime for Canary 1B v2, the optional second speech model. The build
+# downloads Microsoft's prebuilt library (via pyke.io, the crate's authors)
+# and links it statically, so the app stays a single exe. Only the CPU is
+# used; the API level is the oldest one the code needs.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls", "api-17"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 
 [target.'cfg(windows)'.dependencies]
