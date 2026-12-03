@@ -457,9 +457,7 @@ strings! {
     MeetNewRecording => "Ny inspelning", "New recording";
     MeetRecordMic => "Min röst:", "My voice:";
     MeetMicCleaned => "{device}, brusreducerad", "{device}, noise-reduced";
-    MeetMicRaw =>
-        "{device} (brusreduceringen är inte igång, så rösten spelas in obehandlad)",
-        "{device} (noise reduction is not running, so your voice is recorded as is)";
+    MeetMicFollow => "Samma som brusreduceringen: {device}", "Same as noise reduction: {device}";
     MeetMicNone => "Ingen mikrofon hittades", "No microphone found";
     MeetSpeaker => "Datorns ljud (de andra):", "Computer sound (the others):";
     MeetNone => "(inget)", "(none)";
@@ -487,9 +485,12 @@ strings! {
          or from the tray.";
     MeetUntitled => "Namnlös inspelning", "Untitled recording";
     HelpMeetMic =>
-        "Spelar in din mikrofon så som de andra i mötet hör den: efter brusreduceringen.",
-        "Records your microphone the way the others in the meeting hear it: after the noise \
-         reduction.";
+        "Mikrofonen som spelas in. \"Samma som brusreduceringen\" spelar in din röst så som de \
+         andra i mötet hör den: efter brusreduceringen. Väljer du en annan mikrofon spelas den \
+         in obehandlad.",
+        "The microphone that is recorded. \"Same as noise reduction\" records your voice the way \
+         the others in the meeting hear it: after the noise reduction. Any other microphone is \
+         recorded as is.";
     HelpMeetSpeaker =>
         "Uppspelningsenheten du hör mötet genom. Allt som spelas upp där kommer med i \
          inspelningen, även notisljud och musik, så stäng av det du inte vill ha med.",
@@ -525,7 +526,6 @@ strings! {
     DetailDelete => "Ta bort", "Delete";
     TabTranscript => "Transkribering", "Transcript";
     TabSummary => "Sammanfattning", "Summary";
-    TrLanguage => "Språk i inspelningen:", "Language spoken:";
     TrStart => "Transkribera", "Transcribe";
     TrModel => "Talmodell:", "Speech model:";
     HelpTrModel =>
@@ -535,12 +535,13 @@ strings! {
         "Whisper small: KB-Whisper for Swedish, Whisper small for English. Canary 1B v2: \
          NVIDIA's multilingual model, one and the same for Swedish and English. Larger \
          (about 1 GB) and slower, but often more accurate.";
-    EngineWhisper => "Whisper small", "Whisper small";
-    EngineCanary => "Canary 1B v2", "Canary 1B v2";
+    ModelWhisperSv => "Whisper small (svenska)", "Whisper small (Swedish)";
+    ModelWhisperEn => "Whisper small (engelska)", "Whisper small (English)";
+    ModelCanary => "Canary 1B v2 (flerspråkig)", "Canary 1B v2 (multilingual)";
     TrAgain => "Transkribera igen", "Transcribe again";
     TrEmpty =>
-        "Inspelningen är inte transkriberad ännu. Välj språk och klicka på Transkribera.",
-        "This recording has not been transcribed yet. Choose the language and click Transcribe.";
+        "Inspelningen är inte transkriberad ännu. Välj talmodell och klicka på Transkribera.",
+        "This recording has not been transcribed yet. Choose the speech model and click Transcribe.";
     TrNothingHeard => "Inget tal hittades i inspelningen.", "No speech was found in the recording.";
     TrWaitRecording => "Inspelningen pågår. Stoppa den först, sedan kan du transkribera.", "Still recording. Stop it first, then you can transcribe.";
     SumModel => "Språkmodell:", "Language model:";

@@ -58,6 +58,10 @@ pub struct Config {
     pub meetings_dir: Option<String>,
     /// Record the (cleaned) microphone in meetings.
     pub meetings_record_mic: bool,
+    /// The microphone recorded in meetings. None follows the noise
+    /// reduction's microphone (cleaned while it runs); a name records that
+    /// device, cleaned only when it is the one the noise reduction uses.
+    pub meetings_mic: Option<String>,
     /// The playback device recorded as "the others". None follows the
     /// Windows default, "" means the user chose none.
     pub meetings_speaker: Option<String>,
@@ -103,6 +107,7 @@ impl Default for Config {
             deepfilter_limit_db: 100.0,
             meetings_dir: None,
             meetings_record_mic: true,
+            meetings_mic: None,
             meetings_speaker: None,
             transcribe_language: "sv".into(),
             transcribe_engine: "whisper".into(),
