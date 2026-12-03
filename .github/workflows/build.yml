@@ -32,9 +32,14 @@ jobs:
       - name: Update Rust
         run: rustup update stable --no-self-update && rustup default stable
 
-      - name: Test
-        run: cargo test --release --locked
+      # Keeps downloaded crates and compiled dependencies between runs, so a
+      # new push to a pull request only compiles this crate again.
+      - uses: Swatinem/rust-cache@v2
 
+      # No `cargo test` here: every test is platform independent and runs in
+      # test-linux at the same time. Running it here too compiled everything
+      # twice (tests ignore panic = "abort", so no dependency could be
+      # reused) and took more than half of this job.
       - name: Build
         run: cargo build --release --locked
 
