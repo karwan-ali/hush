@@ -427,6 +427,12 @@ pub fn speaker_choices() -> Vec<String> {
     devices::names(Kind::Output).into_iter().filter(|n| !devices::is_virtual_sink(n)).collect()
 }
 
+/// The microphones a meeting can be recorded from: every capture device but
+/// the virtual cable's output (that is the cleaned signal already).
+pub fn mic_choices() -> Vec<String> {
+    devices::names(Kind::Input).into_iter().filter(|n| !devices::is_virtual_source(n)).collect()
+}
+
 /// The default playback device, unless it is a virtual cable.
 pub fn default_speaker() -> Option<String> {
     devices::default_device(Kind::Output).map(|(n, _)| n).filter(|n| !devices::is_virtual_sink(n))

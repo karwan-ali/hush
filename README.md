@@ -205,9 +205,11 @@ Everything runs on your own computer; nothing is sent anywhere.
 
 **Recording.** The meetings window records your microphone and the computer's
 sound together, so both sides of a Teams or Zoom call end up in one file. The
-microphone is the **cleaned** signal while noise reduction runs, so the
-recording has the same quiet background the others hear. Uncheck the
-microphone to record only the computer's sound, or pick *None* as the speaker
+microphone is by default the one noise reduction uses, recorded as the
+**cleaned** signal while noise reduction runs, so the recording has the same
+quiet background the others hear. You can pick another microphone in the
+list; it is recorded as is (cleaned only if it's the one noise reduction is
+running on). Uncheck the microphone to record only the computer's sound, or pick *None* as the speaker
 to record only yourself. The two meters show that both sides are coming in.
 Recordings are 16 kHz mono WAV files named after when they started, for
 example `2026-09-30_140512.wav`. Closing the window doesn't stop a
@@ -221,8 +223,11 @@ included), the date fields narrow the list,
 and a click on a column header sorts by it. Rename, play, show in Explorer,
 export or delete a recording from the panel on the right.
 
-**Transcription** uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp),
-built into the program. Swedish uses
+**Transcription.** Pick the speech model: *Whisper small (Swedish)*,
+*Whisper small (English)*, *Canary 1B v2 (Swedish)* or *Canary 1B v2
+(English)*. Whisper runs on
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp), built into the
+program. Swedish uses
 [KB-Whisper small](https://huggingface.co/KBLab/kb-whisper-small) from the
 National Library of Sweden; English uses the original Whisper small, because
 KB-Whisper turns English speech into Swedish. The model (a few hundred MB) is
@@ -231,7 +236,7 @@ downloaded from Hugging Face the first time it's needed and kept in
 runs, which both speeds it up and stops Whisper from inventing text in quiet
 stretches. Transcription runs on the processor.
 
-Next to the language you can pick another speech model,
+The other two choices are
 [**Canary 1B v2**](https://huggingface.co/nvidia/canary-1b-v2) from NVIDIA.
 It's one multilingual model that handles both Swedish and English, often more
 accurately than Whisper small, but it's larger (about 1 GB, downloaded the

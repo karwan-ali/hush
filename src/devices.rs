@@ -36,6 +36,10 @@ pub fn is_virtual_sink(name: &str) -> bool {
     matches(name, VIRTUAL_SINK_HINTS)
 }
 
+pub fn is_virtual_source(name: &str) -> bool {
+    matches(name, VIRTUAL_SOURCE_HINTS)
+}
+
 fn device_name(dev: &cpal::Device) -> Option<String> {
     dev.description().ok().map(|d| d.name().trim().to_string())
 }

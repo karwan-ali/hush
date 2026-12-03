@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::sync::Mutex;
 
-use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SYSTEMTIME, WPARAM};
+use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, SYSTEMTIME, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::*;
@@ -41,6 +41,7 @@ const ID_SPEAKER: i32 = 2002;
 const ID_RESCAN: i32 = 2003;
 const ID_REC_NAME: i32 = 2004;
 const ID_REC_BUTTON: i32 = 2005;
+const ID_MIC: i32 = 2006;
 const ID_SEARCH: i32 = 2101;
 const ID_FROM: i32 = 2102;
 const ID_TO: i32 = 2103;
@@ -56,7 +57,6 @@ const ID_FOLDER: i32 = 2204;
 const ID_EXPORT: i32 = 2205;
 const ID_DELETE: i32 = 2206;
 const ID_TABS: i32 = 2207;
-const ID_TR_LANG: i32 = 2301;
 const ID_TR_START: i32 = 2302;
 const ID_TR_MODEL: i32 = 2303;
 const ID_SUM_MODEL: i32 = 2401;
@@ -67,6 +67,13 @@ const ID_CANCEL: i32 = 2503;
 const ID_TEXT: i32 = 2504;
 const ID_COPY: i32 = 2505;
 const ID_SAVE_AS: i32 = 2506;
+
+// The layout, in pixels at 100 % scaling.
+const GROUP_H: i32 = 152;
+const MIN_LIBRARY_W: i32 = 380;
+const MIN_DETAILS_W: i32 = 470;
+const MIN_CLIENT_W: i32 = 3 * 12 + MIN_LIBRARY_W + MIN_DETAILS_W;
+const MIN_CLIENT_H: i32 = 600;
 
 const SS_LEFT: u32 = 0x0;
 const SS_NOTIFY: u32 = 0x100;
@@ -81,9 +88,30 @@ const COLUMNS: [(S, i32, SortKey); 5] = [
     (S::ColSum, 46, SortKey::Summarized),
 ];
 
+/// The speech model choices: the engine and the language it is told.
+const SPEECH_MODELS: [(S, Engine, &str); 4] = [
+    (S::ModelWhisperSv, Engine::Whisper, "sv"),
+    (S::ModelWhisperEn, Engine::Whisper, "en"),
+    (S::ModelCanarySv, Engine::Canary, "sv"),
+    (S::ModelCanaryEn, Engine::Canary, "en"),
+];
+
+/// The frames the window paints itself, in pixels: the recording group and
+/// the tab body. Real group boxes and tab bodies do not erase what is inside
+/// them, so with WS_CLIPCHILDREN a resize left old pixels behind there.
+#[derive(Clone, Copy)]
+struct Frames {
+    group: RECT,
+    panel: RECT,
+    font: HFONT,
+}
+
+const NO_RECT: RECT = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+
 thread_local! {
     static HWND_NOW: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
     static STATUS_COLOR: Cell<COLORREF> = const { Cell::new(COL_MUTED) };
+    static FRAMES: Cell<Frames> = const { Cell::new(Frames { group: NO_RECT, panel: NO_RECT, font: std::ptr::null_mut() }) };
 }
 
 /// Ollama's model list, fetched on a worker thread.
@@ -111,9 +139,9 @@ pub struct MeetingsWindow {
     pub hwnd: HWND,
     scale: f32,
     // recording
-    rec_group: HWND,
     mic_check: HWND,
-    mic_info: HWND,
+    mic: HWND,
+    mics: Vec<String>,
     speaker_label: HWND,
     speaker: HWND,
     rescan: HWND,
@@ -146,8 +174,6 @@ pub struct MeetingsWindow {
     save_name: HWND,
     actions: [HWND; 4],
     tabs: HWND,
-    tr_lang_label: HWND,
-    tr_lang: HWND,
     tr_start: HWND,
     tr_model_label: HWND,
     tr_model: HWND,
@@ -188,11 +214,12 @@ fn lang_name(code: &str) -> &'static str {
     t(if code == "en" { S::LangEn } else { S::LangSv })
 }
 
-fn engine_name(engine: Engine) -> &'static str {
-    t(match engine {
-        Engine::Whisper => S::EngineWhisper,
-        Engine::Canary => S::EngineCanary,
-    })
+/// Which of [`SPEECH_MODELS`] the settings pick.
+fn speech_model_index(engine: Engine, language: &str) -> usize {
+    SPEECH_MODELS
+        .iter()
+        .position(|&(_, e, lang)| e == engine && lang == language)
+        .unwrap_or(0)
 }
 
 fn display_name(rec: &Recording) -> String {
@@ -227,6 +254,18 @@ fn combo_fill(combo: HWND, items: &[String]) {
             SendMessageW(combo, CB_ADDSTRING, 0, wide(item).as_ptr() as LPARAM);
         }
         SendMessageW(combo, CB_SETMINVISIBLE, 12, 0);
+    }
+}
+
+fn combo_text(combo: HWND, index: usize) -> String {
+    unsafe {
+        let len = SendMessageW(combo, CB_GETLBTEXTLEN, index, 0);
+        if len < 0 {
+            return String::new();
+        }
+        let mut buf = vec![0u16; len as usize + 1];
+        SendMessageW(combo, CB_GETLBTEXT, index, buf.as_mut_ptr() as LPARAM);
+        String::from_utf16_lossy(&buf[..len as usize])
     }
 }
 
@@ -352,21 +391,44 @@ impl App {
         if !self.cfg.meetings_record_mic {
             return (MicSource::None, String::new());
         }
+        self.mic_for(self.cfg.meetings_mic.as_deref())
+    }
+
+    /// The microphone a choice in the list records: None follows the noise
+    /// reduction, a name is that device. The cleaned signal is taken whenever
+    /// the noise reduction runs on the device in question.
+    fn mic_for(&self, choice: Option<&str>) -> (MicSource, String) {
         let status = self.engine.status();
-        if status.running && status.error.is_none() && !status.info.input_name.is_empty() {
+        let cleaning = status.running && status.error.is_none() && !status.info.input_name.is_empty();
+        let wanted = choice.filter(|n| !n.is_empty());
+        if cleaning && wanted.is_none_or(|n| n.eq_ignore_ascii_case(&status.info.input_name)) {
             let name = tf(S::MeetMicCleaned, &[("device", &status.info.input_name)]);
             return (MicSource::Engine(self.engine.mic_tap()), name);
         }
-        let device = self
-            .cfg
-            .input_device
-            .as_deref()
-            .and_then(|n| devices::find_by_name(DevKind::Input, n))
-            .or_else(|| devices::default_device(DevKind::Input));
+        let device = match wanted {
+            Some(n) => devices::find_by_name(DevKind::Input, n),
+            None => self
+                .cfg
+                .input_device
+                .as_deref()
+                .and_then(|n| devices::find_by_name(DevKind::Input, n))
+                .or_else(|| devices::default_device(DevKind::Input)),
+        };
         match device {
             Some((name, _)) => (MicSource::Device(name.clone()), name),
             None => (MicSource::None, String::new()),
         }
+    }
+
+    /// The first entry of the microphone list, which names the device the
+    /// noise reduction would give.
+    fn mic_follow_label(&self) -> String {
+        let (source, label) = self.mic_for(None);
+        let device = match source {
+            MicSource::None => t(S::MeetMicNone).to_string(),
+            _ => label,
+        };
+        tf(S::MeetMicFollow, &[("device", &device)])
     }
 
     /// The playback device recorded as "the others", per the settings.
@@ -522,8 +584,22 @@ impl App {
     fn load_meeting_values(&mut self) {
         let cfg = self.cfg.clone();
         let speaker_now = self.speaker_choice();
+        let follow = self.mic_follow_label();
         let Some(w) = &mut self.meetings else { return };
         set_check(w.mic_check, cfg.meetings_record_mic);
+        w.mics = recorder::mic_choices();
+        let wanted = cfg.meetings_mic.as_deref().filter(|n| !n.is_empty());
+        if let Some(n) = wanted {
+            // A microphone that is unplugged right now stays chosen.
+            if !w.mics.iter().any(|m| m.eq_ignore_ascii_case(n)) {
+                w.mics.push(n.to_string());
+            }
+        }
+        let mut items = vec![follow];
+        items.extend(w.mics.iter().cloned());
+        combo_fill(w.mic, &items);
+        let index = wanted.and_then(|n| w.mics.iter().position(|m| m.eq_ignore_ascii_case(n)).map(|i| i + 1)).unwrap_or(0);
+        combo_set(w.mic, index);
         w.speakers = recorder::speaker_choices();
         let mut items = vec![t(S::MeetNone).to_string()];
         items.extend(w.speakers.iter().cloned());
@@ -534,14 +610,12 @@ impl App {
         combo_set(w.speaker, index);
 
         let langs: Vec<String> = transcriber::LANGUAGES.iter().map(|l| lang_name(l).to_string()).collect();
-        combo_fill(w.tr_lang, &langs);
         combo_fill(w.sum_lang, &langs);
         let pos = |code: &str| transcriber::LANGUAGES.iter().position(|&l| l == code).unwrap_or(0);
-        combo_set(w.tr_lang, pos(&cfg.transcribe_language));
-        let engines: Vec<String> = Engine::ALL.iter().map(|&e| engine_name(e).to_string()).collect();
-        combo_fill(w.tr_model, &engines);
+        let models: Vec<String> = SPEECH_MODELS.iter().map(|m| t(m.0).to_string()).collect();
+        combo_fill(w.tr_model, &models);
         let engine = Engine::from_id(&cfg.transcribe_engine);
-        combo_set(w.tr_model, Engine::ALL.iter().position(|&e| e == engine).unwrap_or(0));
+        combo_set(w.tr_model, speech_model_index(engine, &cfg.transcribe_language));
         let sum_lang = cfg.summary_language.clone().unwrap_or_else(|| i18n::language().code().to_string());
         combo_set(w.sum_lang, pos(&sum_lang));
         self.fill_models();
@@ -689,7 +763,7 @@ impl App {
         let Some(w) = &self.meetings else { return };
         unsafe { SendMessageW(w.tabs, TCM_SETCURSEL, tab, 0) };
         let tr = tab == 0;
-        for h in [w.tr_lang_label, w.tr_lang, w.tr_model_label, w.tr_model, w.tr_start] {
+        for h in [w.tr_model_label, w.tr_model, w.tr_start] {
             visible(h, tr);
         }
         for h in [w.sum_model_label, w.sum_model, w.sum_refresh, w.sum_lang_label, w.sum_lang, w.sum_start] {
@@ -817,7 +891,7 @@ impl App {
 
     fn sync_recording_controls(&mut self) {
         let active = self.recorder.active();
-        let (mic, mic_label) = self.mic_source();
+        let follow = self.mic_follow_label();
         let speaker = self.speaker_choice();
         let elapsed = format_duration(self.recorder.elapsed().as_secs_f64());
         let record_mic = self.cfg.meetings_record_mic;
@@ -826,14 +900,17 @@ impl App {
         for h in [w.mic_check, w.speaker, w.rescan, w.rec_name] {
             enable(h, !active);
         }
-        // The cleaned signal when noise reduction runs, else the raw device.
-        let info = match mic {
-            _ if !record_mic => String::new(),
-            MicSource::Engine(_) => mic_label,
-            MicSource::Device(_) => tf(S::MeetMicRaw, &[("device", &mic_label)]),
-            MicSource::None => t(S::MeetMicNone).to_string(),
-        };
-        set_text(w.mic_info, &info);
+        enable(w.mic, !active && record_mic);
+        // The first entry follows the noise reduction, which may have started,
+        // stopped or moved to another microphone since the list was filled.
+        if combo_text(w.mic, 0) != follow {
+            let index = combo_index(w.mic).unwrap_or(0);
+            unsafe {
+                SendMessageW(w.mic, CB_DELETESTRING, 0, 0);
+                SendMessageW(w.mic, CB_INSERTSTRING, 0, wide(&follow).as_ptr() as LPARAM);
+            }
+            combo_set(w.mic, index);
+        }
         let hint = if active {
             tf(S::MeetHintRecording, &[("time", &elapsed)])
         } else {
@@ -875,6 +952,9 @@ impl App {
         }
     }
 
+    /// Place every control for the window's current size. Widths come from
+    /// what is left after the fixed parts, with floors that the window's
+    /// minimum size guarantees, so nothing overlaps at any size.
     fn layout_meetings(&mut self) {
         let Some(w) = &self.meetings else { return };
         let mut rc: RECT = unsafe { std::mem::zeroed() };
@@ -882,42 +962,50 @@ impl App {
         let scale = w.scale;
         let s = |v: i32| (v as f32 * scale).round() as i32;
         let (cw, ch) = ((rc.right as f32 / scale) as i32, (rc.bottom as f32 / scale) as i32);
+        let (cw, ch) = (cw.max(MIN_CLIENT_W), ch.max(MIN_CLIENT_H));
         let place = |h: HWND, x: i32, y: i32, wd: i32, ht: i32| unsafe {
             MoveWindow(h, s(x), s(y), s(wd.max(0)), s(ht.max(0)), 1);
         };
 
-        // Recording, across the top.
+        // Recording, across the top: fields on the left, meters on the right.
         let m = 12;
         let gw = cw - 2 * m;
-        place(w.rec_group, m, 6, gw, 138);
+        let group_bottom = 6 + GROUP_H;
         let lx = m + 12;
         let ix = lx + 196;
-        let meters_w = 250;
-        let mx = m + gw - 12 - meters_w;
-        place(w.mic_check, lx, 28, 190, 20);
-        place(w.mic_info, ix, 30, mx - ix - 12, 18);
-        place(w.speaker_label, lx, 58, 190, 18);
-        place(w.speaker, ix, 54, (mx - ix - 12 - 34).min(380), 300);
-        place(w.rescan, ix + (mx - ix - 12 - 34).min(380) + 6, 53, 28, 25);
-        place(w.name_label, lx, 88, 190, 18);
-        place(w.rec_name, ix, 84, 260, 23);
-        place(w.rec_button, ix + 268, 82, 200, 28);
-        place(w.meter_me_label, mx, 30, 64, 18);
-        place(w.meter_me, mx + 68, 32, meters_w - 68, 14);
-        place(w.meter_others_label, mx, 58, 64, 18);
-        place(w.meter_others, mx + 68, 60, meters_w - 68, 14);
-        place(w.rec_hint, lx, 114, gw - 24, 28);
+        let re = m + gw - 12;
+        let meters_w = (((re - ix) as f32 * 0.3) as i32).clamp(170, 300);
+        let mx = re - meters_w;
+        let fw = mx - 20 - ix;
+        let combo_w = (fw - 34).min(440);
+        place(w.mic_check, lx, 30, 190, 20);
+        place(w.mic, ix, 28, combo_w, 300);
+        place(w.speaker_label, lx, 62, 190, 18);
+        place(w.speaker, ix, 58, combo_w, 300);
+        place(w.rescan, ix + combo_w + 6, 57, 28, 25);
+        let button_w = 180;
+        let edit_w = (fw - button_w - 8).min(300);
+        place(w.name_label, lx, 92, 190, 18);
+        place(w.rec_name, ix, 88, edit_w, 23);
+        place(w.rec_button, ix + edit_w + 8, 86, button_w, 28);
+        place(w.meter_me_label, mx, 32, 70, 18);
+        place(w.meter_me, mx + 74, 34, meters_w - 74, 14);
+        place(w.meter_others_label, mx, 62, 70, 18);
+        place(w.meter_others, mx + 74, 64, meters_w - 74, 14);
+        place(w.rec_hint, lx, 120, gw - 24, group_bottom - 120 - 4);
 
-        // Library on the left.
-        let top = 6 + 138 + 10;
-        let lw = ((cw - 3 * m) as f32 * 0.44) as i32;
-        let lw = lw.max(380);
+        // Library on the left, details on the right, each with a floor.
+        let top = group_bottom + 12;
+        let avail = cw - 3 * m;
+        let lw = ((avail as f32 * 0.42) as i32).clamp(MIN_LIBRARY_W, 560).min(avail - MIN_DETAILS_W).max(MIN_LIBRARY_W);
         place(w.search_label, m, top + 4, 50, 18);
         place(w.search, m + 54, top, lw - 54, 23);
+        let date_w = ((lw - 46 - 10 - 36) / 2).min(140);
         place(w.from_label, m, top + 34, 44, 18);
-        place(w.from, m + 46, top + 30, 130, 23);
-        place(w.to_label, m + 186, top + 34, 36, 18);
-        place(w.to, m + 222, top + 30, 130, 23);
+        place(w.from, m + 46, top + 30, date_w, 23);
+        let to_x = m + 46 + date_w + 10;
+        place(w.to_label, to_x, top + 34, 34, 18);
+        place(w.to, to_x + 36, top + 30, date_w, 23);
         let qw = (lw - 3 * 6) / 4;
         for (i, &q) in w.quick.iter().enumerate() {
             place(q, m + i as i32 * (qw + 6), top + 60, qw, 25);
@@ -926,16 +1014,16 @@ impl App {
         place(w.list, m, list_top, lw, ch - list_top - 34);
         place(w.count, m, ch - 26, lw, 18);
         unsafe {
-            // The name column takes whatever the others leave.
-            let fixed: i32 = COLUMNS.iter().map(|c| c.1).sum();
-            let width = s(lw) - s(fixed) - GetSystemMetrics(SM_CXVSCROLL) - 4;
-            SendMessageW(w.list, LVM_SETCOLUMNWIDTH, 0, width.max(s(120)) as isize);
+            // The name column takes whatever the others leave, so the list
+            // never needs a horizontal scroll bar.
+            let fixed: i32 = COLUMNS.iter().map(|c| s(c.1)).sum();
+            let width = s(lw) - fixed - GetSystemMetrics(SM_CXVSCROLL) - 6;
+            SendMessageW(w.list, LVM_SETCOLUMNWIDTH, 0, width.max(s(60)) as isize);
             for (i, c) in COLUMNS.iter().enumerate().skip(1) {
                 SendMessageW(w.list, LVM_SETCOLUMNWIDTH, i, s(c.1) as isize);
             }
         }
 
-        // Details on the right.
         let rx = m + lw + m;
         let rw = cw - rx - m;
         place(w.name_label2, rx, top + 4, 50, 18);
@@ -945,33 +1033,51 @@ impl App {
         for (i, &a) in w.actions.iter().enumerate() {
             place(a, rx + i as i32 * (aw + 6), top + 30, aw, 25);
         }
+
+        // The tab control is only its strip of tabs; the body under it is a
+        // frame painted by the window, so the controls on it sit on the
+        // window's own background.
         let tab_top = top + 64;
-        place(w.tabs, rx, tab_top, rw, ch - tab_top - 10);
+        let strip_px = unsafe {
+            let mut item: RECT = std::mem::zeroed();
+            SendMessageW(w.tabs, TCM_GETITEMRECT, 0, &mut item as *mut _ as LPARAM);
+            item.bottom.max(s(20))
+        };
+        unsafe { MoveWindow(w.tabs, s(rx), s(tab_top), s(rw), strip_px, 1) };
+        let body_top_px = s(tab_top) + strip_px;
+        let body_top = (body_top_px as f32 / scale).ceil() as i32;
+        let body_bottom = ch - 10;
         let px = rx + 12;
         let pw = rw - 24;
-        let row = tab_top + 36;
-        place(w.tr_lang_label, px, row + 4, 150, 18);
-        place(w.tr_lang, px + 154, row, 150, 300);
-        place(w.tr_model_label, px + 318, row + 4, 100, 18);
-        place(w.tr_model, px + 422, row, (pw - 422).clamp(140, 260), 300);
+        let row = body_top + 12;
+        place(w.tr_model_label, px, row + 4, 100, 18);
+        place(w.tr_model, px + 104, row, (pw - 104).min(300), 300);
         place(w.sum_model_label, px, row + 4, 96, 18);
-        let model_w = (pw - 96 - 4 - 34 - 12 - 70 - 120).max(120);
+        let lang_w = 110;
+        let model_w = (pw - 100 - 6 - 28 - 12 - 70 - lang_w).clamp(100, 320);
         place(w.sum_model, px + 100, row, model_w, 300);
         place(w.sum_refresh, px + 100 + model_w + 6, row - 1, 28, 25);
         let lx2 = px + 100 + model_w + 6 + 28 + 12;
         place(w.sum_lang_label, lx2, row + 4, 66, 18);
-        place(w.sum_lang, lx2 + 70, row, (px + pw - lx2 - 70).max(90), 300);
-        let row2 = row + 32;
+        place(w.sum_lang, lx2 + 70, row, lang_w, 300);
+        let row2 = row + 34;
         place(w.tr_start, px, row2, 170, 27);
         place(w.sum_start, px, row2, 170, 27);
-        place(w.progress, px + 180, row2 + 5, (pw - 180 - 100).max(60), 18);
+        place(w.progress, px + 180, row2 + 5, (pw - 180 - 100).max(40), 18);
         place(w.cancel, px + pw - 90, row2, 90, 27);
         place(w.status, px, row2 + 34, pw, 34);
         let text_top = row2 + 72;
-        let bottom = ch - 10 - 8;
-        place(w.text, px, text_top, pw, bottom - 33 - text_top);
+        let bottom = body_bottom - 10;
+        place(w.text, px, text_top, pw, bottom - 35 - text_top);
         place(w.copy, px, bottom - 27, 110, 27);
         place(w.save_as, px + 118, bottom - 27, 130, 27);
+
+        FRAMES.with(|f| {
+            let mut frames = f.get();
+            frames.group = RECT { left: s(m), top: s(14), right: s(m + gw), bottom: s(group_bottom) };
+            frames.panel = RECT { left: s(rx), top: body_top_px, right: s(rx + rw), bottom: s(body_bottom) };
+            f.set(frames);
+        });
         unsafe { InvalidateRect(w.hwnd, std::ptr::null(), 1) };
     }
 
@@ -981,15 +1087,17 @@ impl App {
         let Some(w) = &self.meetings else { return };
         let mut cfg = self.cfg.clone();
         cfg.meetings_record_mic = settings::get_check(w.mic_check);
+        cfg.meetings_mic = match combo_index(w.mic) {
+            Some(0) | None => None,
+            Some(i) => w.mics.get(i - 1).cloned(),
+        };
         cfg.meetings_speaker = match combo_index(w.speaker) {
             Some(0) | None => Some(String::new()),
             Some(i) => w.speakers.get(i - 1).cloned(),
         };
-        if let Some(i) = combo_index(w.tr_lang) {
-            cfg.transcribe_language = transcriber::LANGUAGES[i.min(1)].into();
-        }
-        if let Some(i) = combo_index(w.tr_model) {
-            cfg.transcribe_engine = Engine::ALL[i.min(Engine::ALL.len() - 1)].id().into();
+        if let Some(&(_, engine, language)) = combo_index(w.tr_model).and_then(|i| SPEECH_MODELS.get(i)) {
+            cfg.transcribe_engine = engine.id().into();
+            cfg.transcribe_language = language.into();
         }
         if let Some(i) = combo_index(w.sum_lang) {
             cfg.summary_language = Some(transcriber::LANGUAGES[i.min(1)].into());
@@ -1213,10 +1321,10 @@ fn build(hwnd: HWND, scale: f32, font: HFONT) -> MeetingsWindow {
         tip
     };
     let b = Maker { parent: hwnd, font, tooltip };
+    FRAMES.with(|f| f.set(Frames { group: NO_RECT, panel: NO_RECT, font }));
 
-    let rec_group = b.make("BUTTON", t(S::MeetNewRecording), WS_CLIPSIBLINGS | BS_GROUPBOX as u32, 0, 0, None);
     let mic_check = b.make("BUTTON", t(S::MeetRecordMic), WS_TABSTOP | BS_AUTOCHECKBOX as u32, 0, ID_MIC_CHECK, Some(S::HelpMeetMic));
-    let mic_info = b.make("STATIC", "", SS_LEFT | SS_ENDELLIPSIS, 0, ID_MUTED, None);
+    let mic = b.combo(ID_MIC, Some(S::HelpMeetMic));
     let speaker_label = b.label(t(S::MeetSpeaker));
     let speaker = b.combo(ID_SPEAKER, Some(S::HelpMeetSpeaker));
     let rescan = b.button("↻", ID_RESCAN, Some(S::HelpMeetRescan));
@@ -1275,8 +1383,6 @@ fn build(hwnd: HWND, scale: f32, font: HFONT) -> MeetingsWindow {
         item.pszText = text.as_mut_ptr();
         unsafe { SendMessageW(tabs, TCM_INSERTITEMW, i, &item as *const _ as LPARAM) };
     }
-    let tr_lang_label = b.label(t(S::TrLanguage));
-    let tr_lang = b.combo(ID_TR_LANG, None);
     let tr_model_label = b.label(t(S::TrModel));
     let tr_model = b.combo(ID_TR_MODEL, Some(S::HelpTrModel));
     let tr_start = b.button(t(S::TrStart), ID_TR_START, None);
@@ -1298,16 +1404,15 @@ fn build(hwnd: HWND, scale: f32, font: HFONT) -> MeetingsWindow {
     // Frames under everything they frame (see the settings window).
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     unsafe {
-        SetWindowPos(rec_group, HWND_BOTTOM, 0, 0, 0, 0, flags);
         SetWindowPos(tabs, HWND_BOTTOM, 0, 0, 0, 0, flags);
     }
 
     MeetingsWindow {
         hwnd,
         scale,
-        rec_group,
         mic_check,
-        mic_info,
+        mic,
+        mics: Vec::new(),
         speaker_label,
         speaker,
         rescan,
@@ -1338,8 +1443,6 @@ fn build(hwnd: HWND, scale: f32, font: HFONT) -> MeetingsWindow {
         save_name,
         actions,
         tabs,
-        tr_lang_label,
-        tr_lang,
         tr_start,
         tr_model_label,
         tr_model,
@@ -1389,6 +1492,45 @@ fn cell_text(app: &App, row: usize, col: i32) -> String {
     }
 }
 
+/// A colour part way from `a` to `b`.
+fn mix(a: COLORREF, b: COLORREF, amount: f32) -> COLORREF {
+    let channel = |shift: u32| {
+        let (x, y) = (((a >> shift) & 0xff) as f32, ((b >> shift) & 0xff) as f32);
+        ((x + (y - x) * amount).round() as u32) << shift
+    };
+    channel(0) | channel(8) | channel(16)
+}
+
+/// The recording group's frame and caption, and the frame of the tab body.
+unsafe fn paint_frames(hdc: HDC) {
+    let frames = FRAMES.with(Cell::get);
+    let back = GetSysColor(COLOR_WINDOW);
+    let pen = CreatePen(PS_SOLID, 1, mix(back, GetSysColor(COLOR_WINDOWTEXT), 0.2));
+    let old_pen = SelectObject(hdc, pen as _);
+    let old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    for r in [frames.group, frames.panel] {
+        if r.right > r.left && r.bottom > r.top {
+            Rectangle(hdc, r.left, r.top, r.right, r.bottom);
+        }
+    }
+    let g = frames.group;
+    if g.right > g.left {
+        let old_font = SelectObject(hdc, frames.font as _);
+        let text = wide(&format!(" {} ", t(S::MeetNewRecording)));
+        let len = (text.len() - 1) as i32; // without the terminating zero
+        let mut size: SIZE = std::mem::zeroed();
+        GetTextExtentPoint32W(hdc, text.as_ptr(), len, &mut size);
+        SetBkColor(hdc, back);
+        SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+        let pad = (8.0 * settings::dpi_scale()).round() as i32;
+        TextOutW(hdc, g.left + pad, g.top - size.cy / 2, text.as_ptr(), len);
+        SelectObject(hdc, old_font);
+    }
+    SelectObject(hdc, old_brush);
+    SelectObject(hdc, old_pen);
+    DeleteObject(pen as _);
+}
+
 unsafe extern "system" fn meetings_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
@@ -1408,10 +1550,25 @@ unsafe extern "system" fn meetings_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
             0
         }
         WM_GETMINMAXINFO => {
+            // The smallest client area the layout is made for, plus the frame.
             let info = &mut *(lparam as *mut MINMAXINFO);
             let scale = settings::dpi_scale();
-            info.ptMinTrackSize.x = (900.0 * scale) as i32;
-            info.ptMinTrackSize.y = (620.0 * scale) as i32;
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: (MIN_CLIENT_W as f32 * scale).ceil() as i32,
+                bottom: (MIN_CLIENT_H as f32 * scale).ceil() as i32,
+            };
+            AdjustWindowRectEx(&mut rc, GetWindowLongW(hwnd, GWL_STYLE) as u32, 0, GetWindowLongW(hwnd, GWL_EXSTYLE) as u32);
+            info.ptMinTrackSize.x = rc.right - rc.left;
+            info.ptMinTrackSize.y = rc.bottom - rc.top;
+            0
+        }
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            paint_frames(hdc);
+            EndPaint(hwnd, &ps);
             0
         }
         WM_COMMAND => {
@@ -1513,7 +1670,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
             None
         }
         (ID_REC_BUTTON, CLICK) => with_app(|app| app.toggle_recording()).flatten(),
-        (ID_MIC_CHECK, CLICK) | (ID_SPEAKER, SELCHANGE) | (ID_TR_LANG, SELCHANGE) | (ID_TR_MODEL, SELCHANGE) | (ID_SUM_LANG, SELCHANGE)
+        (ID_MIC_CHECK, CLICK) | (ID_MIC, SELCHANGE) | (ID_SPEAKER, SELCHANGE) | (ID_TR_MODEL, SELCHANGE) | (ID_SUM_LANG, SELCHANGE)
         | (ID_SUM_MODEL, SELCHANGE) => {
             with_app(|app| app.store_meeting_choices());
             None
