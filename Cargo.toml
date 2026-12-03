@@ -61,3 +61,11 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Used by CI to run the tests: optimized like release, but without the slow
+# whole-program LTO the shipped exe gets (it does not change what the tests
+# check, and cuts the test build from about 5 to 3 minutes).
+[profile.ci-test]
+inherits = "release"
+lto = false
+codegen-units = 16
