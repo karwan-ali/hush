@@ -339,6 +339,10 @@ GUI framework and no browser engine. A few things keep it small:
 cargo test --release
 ```
 
+GitHub runs the same tests on Linux with `cargo test --profile ci-test`, which
+optimizes like release but skips the slow link-time optimization of the
+shipped exe.
+
 - **Signal processing:** perfect reconstruction, noise reduction and speech
   preservation in two kinds of room, gate behaviour and onset latency, the
   limiter, live parameter changes, and robustness against silence and
