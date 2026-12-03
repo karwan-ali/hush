@@ -75,8 +75,9 @@ Start Menu. The same tab has *Start automatically with Windows*. Both point at
 wherever the .exe is when you click them, so move it to its final folder first.
 
 The app doesn't open a window when it starts. It goes straight to the system
-tray in the bottom right corner. Click the `^` arrow if the icon is hidden, and
-drag it out if you want to keep it visible.
+tray in the bottom right corner: look for a rounded square with a sound wave
+whose bars shrink to dots at the edges. Click the `^` arrow if the icon is
+hidden, and drag it out if you want to keep it visible.
 
 ### Coming from Mic Noise Cancel?
 
@@ -133,8 +134,17 @@ Right-click the icon:
 | **Restart audio** | For when you've changed or plugged in audio hardware. |
 | **Quit** | Closes the app. |
 
-The icon shows the state: green is active, grey is bypassed or stopped, and red
-means something went wrong.
+The icon is a sound wave: tall bars in the middle for your voice, shrinking to
+dots at the edges where the noise is hushed. Its colour shows the state:
+
+| Icon | Means |
+|---|---|
+| Green | Noise reduction is on. |
+| Light grey with a line through it | Noise reduction is off; the audio passes straight through. |
+| Dark grey | The audio isn't running. |
+| Red | Something went wrong. Hover over the icon to see what. |
+
+The program file, the desktop shortcut and the Start Menu use the green icon.
 
 ---
 
