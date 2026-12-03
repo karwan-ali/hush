@@ -527,6 +527,16 @@ strings! {
     TabSummary => "Sammanfattning", "Summary";
     TrLanguage => "Språk i inspelningen:", "Language spoken:";
     TrStart => "Transkribera", "Transcribe";
+    TrModel => "Talmodell:", "Speech model:";
+    HelpTrModel =>
+        "Whisper small: KB-Whisper för svenska, Whisper small för engelska. Canary 1B v2: \
+         NVIDIA:s flerspråkiga modell, en och samma för svenska och engelska. Större \
+         (cirka 1 GB) och långsammare, men ofta mer träffsäker.",
+        "Whisper small: KB-Whisper for Swedish, Whisper small for English. Canary 1B v2: \
+         NVIDIA's multilingual model, one and the same for Swedish and English. Larger \
+         (about 1 GB) and slower, but often more accurate.";
+    EngineWhisper => "Whisper small", "Whisper small";
+    EngineCanary => "Canary 1B v2", "Canary 1B v2";
     TrAgain => "Transkribera igen", "Transcribe again";
     TrEmpty =>
         "Inspelningen är inte transkriberad ännu. Välj språk och klicka på Transkribera.",
@@ -554,8 +564,8 @@ strings! {
     // ------------------------------------------------------------ meetings: jobs
     JobQueued => "Väntar på sin tur...", "Waiting for its turn...";
     JobDownloading =>
-        "Laddar ner talmodellen (några hundra MB, bara första gången)...",
-        "Downloading the speech model (a few hundred MB, first time only)...";
+        "Laddar ner talmodellen (bara första gången, Canary är cirka 1 GB)...",
+        "Downloading the speech model (first time only, Canary is about 1 GB)...";
     JobLoading => "Läser in talmodellen...", "Loading the speech model...";
     JobTranscribing => "Transkriberar...", "Transcribing...";
     JobSummarizing => "Sammanfattar...", "Summarising...";
@@ -641,10 +651,10 @@ strings! {
     SetModelReady => "{language}: {model} - nedladdad, körs helt lokalt.", "{language}: {model} - downloaded, runs entirely locally.";
     SetModelMissing => "{language}: {model} - laddas ner första gången, sedan körs den lokalt.", "{language}: {model} - downloaded the first time, then runs locally.";
     SetModelNote =>
-        "KB-Whisper är tränad på svenska och översätter engelskt tal till svenska, så engelska \
-         transkriberas med originalversionen av Whisper small. Båda körs på processorn.",
-        "KB-Whisper is trained on Swedish and translates English speech into Swedish, so \
-         English is transcribed with the original Whisper small. Both run on the processor.";
+        "Talmodellen väljs under Möten. Canary 1B v2 klarar svenska och engelska; Whisper \
+         använder KB-Whisper för svenska. Allt körs lokalt.",
+        "Choose the speech model under Meetings. Canary 1B v2 handles Swedish and English; \
+         Whisper uses KB-Whisper for Swedish. Everything runs locally.";
     SetSummary => "Sammanfattning (Ollama)", "Summary (Ollama)";
     SetOllamaUrl => "Ollama-adress:", "Ollama address:";
     SetTest => "Testa", "Test";

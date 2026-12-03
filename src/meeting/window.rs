@@ -19,7 +19,7 @@ use super::jobs::{JobError, Kind, Refusal, Snapshot, State, Step};
 use super::library::{Filter, Library, Recording, SortKey};
 use super::recorder::{self, MicSource, RecError};
 use super::summarizer::{self, Ollama, SumError, Think};
-use super::transcriber::{self, TrError};
+use super::transcriber::{self, Engine, TrError};
 use crate::app::{trim_working_set, with_app, App};
 use crate::config::APP_TITLE;
 use crate::devices::{self, Kind as DevKind};
@@ -58,6 +58,7 @@ const ID_DELETE: i32 = 2206;
 const ID_TABS: i32 = 2207;
 const ID_TR_LANG: i32 = 2301;
 const ID_TR_START: i32 = 2302;
+const ID_TR_MODEL: i32 = 2303;
 const ID_SUM_MODEL: i32 = 2401;
 const ID_SUM_REFRESH: i32 = 2402;
 const ID_SUM_LANG: i32 = 2403;
@@ -148,6 +149,8 @@ pub struct MeetingsWindow {
     tr_lang_label: HWND,
     tr_lang: HWND,
     tr_start: HWND,
+    tr_model_label: HWND,
+    tr_model: HWND,
     sum_model_label: HWND,
     sum_model: HWND,
     sum_refresh: HWND,
@@ -183,6 +186,13 @@ impl Drop for MeetingsWindow {
 
 fn lang_name(code: &str) -> &'static str {
     t(if code == "en" { S::LangEn } else { S::LangSv })
+}
+
+fn engine_name(engine: Engine) -> &'static str {
+    t(match engine {
+        Engine::Whisper => S::EngineWhisper,
+        Engine::Canary => S::EngineCanary,
+    })
 }
 
 fn display_name(rec: &Recording) -> String {
@@ -528,6 +538,10 @@ impl App {
         combo_fill(w.sum_lang, &langs);
         let pos = |code: &str| transcriber::LANGUAGES.iter().position(|&l| l == code).unwrap_or(0);
         combo_set(w.tr_lang, pos(&cfg.transcribe_language));
+        let engines: Vec<String> = Engine::ALL.iter().map(|&e| engine_name(e).to_string()).collect();
+        combo_fill(w.tr_model, &engines);
+        let engine = Engine::from_id(&cfg.transcribe_engine);
+        combo_set(w.tr_model, Engine::ALL.iter().position(|&e| e == engine).unwrap_or(0));
         let sum_lang = cfg.summary_language.clone().unwrap_or_else(|| i18n::language().code().to_string());
         combo_set(w.sum_lang, pos(&sum_lang));
         self.fill_models();
@@ -675,7 +689,7 @@ impl App {
         let Some(w) = &self.meetings else { return };
         unsafe { SendMessageW(w.tabs, TCM_SETCURSEL, tab, 0) };
         let tr = tab == 0;
-        for h in [w.tr_lang_label, w.tr_lang, w.tr_start] {
+        for h in [w.tr_lang_label, w.tr_lang, w.tr_model_label, w.tr_model, w.tr_start] {
             visible(h, tr);
         }
         for h in [w.sum_model_label, w.sum_model, w.sum_refresh, w.sum_lang_label, w.sum_lang, w.sum_start] {
@@ -938,6 +952,8 @@ impl App {
         let row = tab_top + 36;
         place(w.tr_lang_label, px, row + 4, 150, 18);
         place(w.tr_lang, px + 154, row, 150, 300);
+        place(w.tr_model_label, px + 318, row + 4, 100, 18);
+        place(w.tr_model, px + 422, row, (pw - 422).clamp(140, 260), 300);
         place(w.sum_model_label, px, row + 4, 96, 18);
         let model_w = (pw - 96 - 4 - 34 - 12 - 70 - 120).max(120);
         place(w.sum_model, px + 100, row, model_w, 300);
@@ -971,6 +987,9 @@ impl App {
         };
         if let Some(i) = combo_index(w.tr_lang) {
             cfg.transcribe_language = transcriber::LANGUAGES[i.min(1)].into();
+        }
+        if let Some(i) = combo_index(w.tr_model) {
+            cfg.transcribe_engine = Engine::ALL[i.min(Engine::ALL.len() - 1)].id().into();
         }
         if let Some(i) = combo_index(w.sum_lang) {
             cfg.summary_language = Some(transcriber::LANGUAGES[i.min(1)].into());
@@ -1036,7 +1055,8 @@ impl App {
         let rec = self.selected_rec()?;
         self.store_meeting_choices();
         let lib = self.library().ok()?;
-        match self.jobs.transcribe(&lib, rec.id, &self.cfg.transcribe_language.clone()) {
+        let engine = Engine::from_id(&self.cfg.transcribe_engine);
+        match self.jobs.transcribe(&lib, rec.id, engine, &self.cfg.transcribe_language.clone()) {
             Ok(_) => {
                 self.refresh_list();
                 None
@@ -1257,6 +1277,8 @@ fn build(hwnd: HWND, scale: f32, font: HFONT) -> MeetingsWindow {
     }
     let tr_lang_label = b.label(t(S::TrLanguage));
     let tr_lang = b.combo(ID_TR_LANG, None);
+    let tr_model_label = b.label(t(S::TrModel));
+    let tr_model = b.combo(ID_TR_MODEL, Some(S::HelpTrModel));
     let tr_start = b.button(t(S::TrStart), ID_TR_START, None);
     let sum_model_label = b.label(t(S::SumModel));
     let sum_model = b.combo(ID_SUM_MODEL, None);
@@ -1319,6 +1341,8 @@ fn build(hwnd: HWND, scale: f32, font: HFONT) -> MeetingsWindow {
         tr_lang_label,
         tr_lang,
         tr_start,
+        tr_model_label,
+        tr_model,
         sum_model_label,
         sum_model,
         sum_refresh,
@@ -1489,7 +1513,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
             None
         }
         (ID_REC_BUTTON, CLICK) => with_app(|app| app.toggle_recording()).flatten(),
-        (ID_MIC_CHECK, CLICK) | (ID_SPEAKER, SELCHANGE) | (ID_TR_LANG, SELCHANGE) | (ID_SUM_LANG, SELCHANGE)
+        (ID_MIC_CHECK, CLICK) | (ID_SPEAKER, SELCHANGE) | (ID_TR_LANG, SELCHANGE) | (ID_TR_MODEL, SELCHANGE) | (ID_SUM_LANG, SELCHANGE)
         | (ID_SUM_MODEL, SELCHANGE) => {
             with_app(|app| app.store_meeting_choices());
             None

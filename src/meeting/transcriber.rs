@@ -1,4 +1,5 @@
-//! Speech to text with Whisper small, run locally through whisper.cpp.
+//! Speech to text, run locally: Whisper small through whisper.cpp (the
+//! default), or NVIDIA Canary 1B v2 through ONNX Runtime (see `canary`).
 //!
 //! Swedish uses KB-Whisper small, Whisper fine-tuned on 50,000 hours of
 //! Swedish by the National Library of Sweden. That training costs it its
@@ -37,6 +38,31 @@ pub const MODELS: [ModelSpec; 2] = [
 ];
 
 pub const LANGUAGES: [&str; 2] = ["sv", "en"];
+
+/// Which speech model transcribes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Engine {
+    /// KB-Whisper small for Swedish, Whisper small for English.
+    Whisper,
+    /// Canary 1B v2, one model for both languages.
+    Canary,
+}
+
+impl Engine {
+    pub const ALL: [Engine; 2] = [Engine::Whisper, Engine::Canary];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Engine::Whisper => "whisper",
+            Engine::Canary => "canary",
+        }
+    }
+
+    /// Anything unknown is Whisper, the default.
+    pub fn from_id(id: &str) -> Engine {
+        Engine::ALL.into_iter().find(|e| e.id() == id).unwrap_or(Engine::Whisper)
+    }
+}
 
 /// Best first. Unquantised is the fallback.
 const QUANT_PREFERENCE: [&str; 4] = ["q8_0", "q5_1", "q5_0", ""];
@@ -123,7 +149,7 @@ pub fn choose_file(files: &[String], prefix: &str) -> Option<String> {
     files.iter().find(|f| base(f).starts_with(&format!("{prefix}-q")) && base(f).ends_with(".bin")).cloned()
 }
 
-fn http() -> ureq::Agent {
+pub(crate) fn http() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
         .timeout_per_read(Some(std::time::Duration::from_secs(60)))
@@ -154,11 +180,30 @@ pub fn download(spec: &ModelSpec, on_progress: &mut dyn FnMut(f32), cancel: &Ato
     std::fs::create_dir_all(&folder).map_err(|e| fail(&e))?;
     let name = file.rsplit('/').next().unwrap_or(&file).to_string();
     let target = folder.join(&name);
-    let partial = folder.join(format!("{name}.part"));
-    let mut resp = agent
-        .get(&format!("https://huggingface.co/{}/resolve/main/{}", spec.repo, file))
-        .call()
-        .map_err(|e| fail(&e))?;
+    let url = format!("https://huggingface.co/{}/resolve/main/{}", spec.repo, file);
+    let done = fetch(&agent, &url, &target, cancel, &mut |done, total| {
+        if total > 0 {
+            on_progress(done as f32 / total as f32);
+        }
+    })?;
+    crate::log_info!("Downloaded {} ({:.0} MB)", target.display(), done as f64 / 1e6);
+    Ok(target)
+}
+
+/// Download `url` to `target` through a `.part` file, so a broken download
+/// never looks finished. `on_progress` gets the bytes done and the total (0
+/// when unknown). Returns the size.
+pub(crate) fn fetch(
+    agent: &ureq::Agent,
+    url: &str,
+    target: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<u64, TrError> {
+    let fail = |e: &dyn std::fmt::Display| TrError::Download(e.to_string());
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let partial = target.with_file_name(format!("{name}.part"));
+    let mut resp = agent.get(url).call().map_err(|e| fail(&e))?;
     let total = resp.body().content_length().unwrap_or(0);
     let mut reader = resp.body_mut().with_config().limit(u64::MAX).reader();
     let mut out = std::fs::File::create(&partial).map_err(|e| fail(&e))?;
@@ -175,20 +220,17 @@ pub fn download(spec: &ModelSpec, on_progress: &mut dyn FnMut(f32), cancel: &Ato
                     break Err(fail(&e));
                 }
                 done += n as u64;
-                if total > 0 {
-                    on_progress(done as f32 / total as f32);
-                }
+                on_progress(done, total);
             }
             Err(e) => break Err(fail(&e)),
         }
     };
     drop(out);
-    if let Err(e) = result.and_then(|_| std::fs::rename(&partial, &target).map_err(|e| fail(&e))) {
+    if let Err(e) = result.and_then(|_| std::fs::rename(&partial, target).map_err(|e| fail(&e))) {
         let _ = std::fs::remove_file(&partial);
         return Err(e);
     }
-    crate::log_info!("Downloaded {} ({:.0} MB)", target.display(), done as f64 / 1e6);
-    Ok(target)
+    Ok(done)
 }
 
 // ------------------------------------------------------------ silence removal
@@ -296,6 +338,63 @@ pub enum Stage {
 }
 
 pub fn transcribe(
+    audio_path: &Path,
+    engine: Engine,
+    language: &str,
+    on_stage: &mut dyn FnMut(Stage),
+    on_progress: &mut dyn FnMut(Option<f32>),
+    cancel: &Arc<AtomicBool>,
+) -> Result<Vec<Segment>, TrError> {
+    match engine {
+        Engine::Whisper => transcribe_whisper(audio_path, language, on_stage, on_progress, cancel),
+        Engine::Canary => transcribe_canary(audio_path, language, on_stage, on_progress, cancel),
+    }
+}
+
+fn transcribe_canary(
+    audio_path: &Path,
+    language: &str,
+    on_stage: &mut dyn FnMut(Stage),
+    on_progress: &mut dyn FnMut(Option<f32>),
+    cancel: &Arc<AtomicBool>,
+) -> Result<Vec<Segment>, TrError> {
+    use super::canary;
+    let folder = match canary::installed() {
+        Some(f) => f,
+        None => {
+            on_stage(Stage::Downloading);
+            on_progress(Some(0.0));
+            canary::download(&mut |f| on_progress(Some(f)), cancel)?
+        }
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return Err(TrError::Cancelled);
+    }
+
+    on_stage(Stage::Loading);
+    on_progress(None);
+    let samples = wav::read_wav(audio_path).map_err(TrError::Audio)?;
+    let regions = speech_regions(&samples);
+    let speech: usize = regions.iter().map(|r| r.1 - r.0).sum();
+    crate::log_info!(
+        "Transcribing {} ({:.0} s, {:.0} s of it speech) in {language} with {}",
+        audio_path.display(),
+        samples.len() as f64 / TARGET_RATE as f64,
+        speech as f64 / TARGET_RATE as f64,
+        canary::NAME
+    );
+    if regions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut model = canary::Canary::load(&folder)?;
+    on_stage(Stage::Transcribing);
+    on_progress(Some(0.0));
+    let segments = canary::transcribe_regions(&mut model, &samples, &regions, language, &mut |f| on_progress(Some(f)), cancel)?;
+    on_progress(Some(1.0));
+    Ok(segments)
+}
+
+fn transcribe_whisper(
     audio_path: &Path,
     language: &str,
     on_stage: &mut dyn FnMut(Stage),
@@ -451,6 +550,14 @@ mod tests {
         assert_eq!(map_time(&pieces, 49), 149);
         assert_eq!(map_time(&pieces, 50), 400);
         assert_eq!(map_time(&pieces, 1000), 500);
+    }
+
+    #[test]
+    fn engine_ids() {
+        for e in Engine::ALL {
+            assert_eq!(Engine::from_id(e.id()), e);
+        }
+        assert_eq!(Engine::from_id(""), Engine::Whisper);
     }
 
     #[test]

@@ -179,7 +179,8 @@ microphone is the **cleaned** signal while noise reduction runs, so the
 recording has the same quiet background the others hear. Uncheck the
 microphone to record only the computer's sound, or pick *None* as the speaker
 to record only yourself. The two meters show that both sides are coming in.
-Recordings are 16 kHz mono WAV files. Closing the window doesn't stop a
+Recordings are 16 kHz mono WAV files named after when they started, for
+example `2026-09-30_140512.wav`. Closing the window doesn't stop a
 recording, and the tray tooltip shows how long it has run. If the app or the
 computer crashes, the recording up to that point is kept.
 
@@ -199,6 +200,17 @@ downloaded from Hugging Face the first time it's needed and kept in
 `%LOCALAPPDATA%\MicNoiseCancel\models`. Silence is skipped before the model
 runs, which both speeds it up and stops Whisper from inventing text in quiet
 stretches. Transcription runs on the processor.
+
+Next to the language you can pick another speech model,
+[**Canary 1B v2**](https://huggingface.co/nvidia/canary-1b-v2) from NVIDIA.
+It's one multilingual model that handles both Swedish and English, often more
+accurately than Whisper small, but it's larger (about 1 GB, downloaded the
+first time from Ilya Stupakov's
+[ONNX export](https://huggingface.co/istupakov/canary-1b-v2-onnx)) and
+slower. It runs on the processor through
+[ONNX Runtime](https://onnxruntime.ai), which is built into the program.
+Speech is fed to it in pieces of up to 30 seconds, cut in pauses, and each
+piece becomes one line of the transcript.
 
 **Summaries** come from a language model running in
 [Ollama](https://ollama.com), which you install separately and give a model,
@@ -403,6 +415,7 @@ src/
     wav.rs          WAV files, resampling and mixing
     library.rs      the recording library (SQLite)
     transcriber.rs  model download, speech detection and whisper.cpp
+    canary.rs       Canary 1B v2 with ONNX Runtime
     summarizer.rs   Ollama and the summary prompts
     jobs.rs         the background job queue
     date.rs         dates and durations
@@ -424,3 +437,7 @@ through the table.
 The built-in DeepFilterNet code and model are by Hendrik Schröter and are
 dual-licensed under MIT and Apache-2.0; see the
 [DeepFilterNet repository](https://github.com/Rikorose/DeepFilterNet).
+
+ONNX Runtime, built into the program, is by Microsoft under the MIT license.
+Canary 1B v2 is not part of the program: it's downloaded on first use and is
+NVIDIA's, under CC BY 4.0.

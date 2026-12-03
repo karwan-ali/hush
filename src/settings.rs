@@ -211,7 +211,7 @@ pub struct SettingsWindow {
     shortcut_button: HWND,
     sliders: Vec<Slider>,
     // Meetings tab
-    model_status: [HWND; 2],
+    model_status: [HWND; 3],
     ollama_url: HWND,
     think_combo: HWND,
     context_combo: HWND,
@@ -587,7 +587,7 @@ impl App {
             autostart_check: std::ptr::null_mut(),
             shortcut_button: std::ptr::null_mut(),
             sliders: Vec::new(),
-            model_status: [std::ptr::null_mut(); 2],
+            model_status: [std::ptr::null_mut(); 3],
             ollama_url: std::ptr::null_mut(),
             think_combo: std::ptr::null_mut(),
             context_combo: std::ptr::null_mut(),
@@ -674,6 +674,10 @@ impl App {
             let key = if crate::meeting::transcriber::installed(spec).is_some() { S::SetModelReady } else { S::SetModelMissing };
             set_text(s.model_status[i], &tf(key, &[("language", language), ("model", model)]));
         }
+        let both = format!("{} + {}", t(S::LangSv), t(S::LangEn));
+        let canary = crate::meeting::canary::installed().is_some();
+        let key = if canary { S::SetModelReady } else { S::SetModelMissing };
+        set_text(s.model_status[2], &tf(key, &[("language", &both), ("model", crate::meeting::canary::NAME)]));
         if get_text(s.ollama_url) != cfg.ollama_url {
             set_text(s.ollama_url, &cfg.ollama_url);
         }
@@ -1017,10 +1021,10 @@ fn build_controls(w: &mut SettingsWindow) {
     b.page = MEETINGS;
     let mut y = top;
     b.group(t(S::SetSpeech), x0, y, gw, 122);
-    for i in 0..2 {
-        b.w.model_status[i] = b.make("STATIC", "", SS_LEFT, ix, y + 20 + i as i32 * 20, iw, 18, 0, None);
+    for i in 0..3 {
+        b.w.model_status[i] = b.make("STATIC", "", SS_LEFT, ix, y + 20 + i as i32 * 18, iw, 18, 0, None);
     }
-    b.hint(t(S::SetModelNote), ix, y + 64, iw, 52);
+    b.hint(t(S::SetModelNote), ix, y + 78, iw, 40);
     y += 122 + gap;
 
     b.group(t(S::SetSummary), x0, y, gw, 112);
