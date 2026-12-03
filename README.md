@@ -53,7 +53,7 @@ nothing else to download.
 **Get the program** in one of two ways:
 
 - **Download it:** get `Hush.exe` from the
-  [latest release](https://github.com/karwan-ali/mic-noise-cancel/releases/latest).
+  [latest release](https://github.com/karwan-ali/hush/releases/latest).
   Windows may show a SmartScreen warning the first time, because the program
   isn't signed. Click *More info → Run anyway*.
 - **Build it yourself:** install Rust from <https://rustup.rs> (the default
