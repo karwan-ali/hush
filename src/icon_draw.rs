@@ -1,6 +1,6 @@
 //! Tray and program icon artwork, drawn in code so the app ships no image files.
 //!
-//! A rounded-square badge with a microphone glyph. Each pixel is the coverage
+//! A rounded-square badge with a sound wave that fades to dots at the edges. Each pixel is the coverage
 //! of a 4x4 grid of sample points, which gives clean edges at 16 px as well as
 //! at 256 px. Also compiled into build.rs, to produce the .ico for the .exe.
 
@@ -28,8 +28,10 @@ fn in_round_rect(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> 
     if x < x0 || x > x1 || y < y0 || y > y1 {
         return false;
     }
-    let cx = x.clamp(x0 + r, x1 - r);
-    let cy = y.clamp(y0 + r, y1 - r);
+    // max() keeps min <= max when the rectangle is exactly 2r wide or tall,
+    // where rounding could otherwise put x1 - r a hair below x0 + r.
+    let cx = x.clamp(x0 + r, (x1 - r).max(x0 + r));
+    let cy = y.clamp(y0 + r, (y1 - r).max(y0 + r));
     (x - cx).powi(2) + (y - cy).powi(2) <= r * r
 }
 
@@ -54,34 +56,17 @@ fn sample(state: IconState, x: f32, y: f32) -> u8 {
             return 3;
         }
     }
-    let cx = 0.5;
-    // Capsule
-    let (cap_w, cap_h, top) = (0.26, 0.40, 0.17);
-    if in_round_rect(x, y, cx - cap_w / 2.0, top, cx + cap_w / 2.0, top + cap_h, cap_w / 2.0) {
-        return 2;
-    }
-    // Cradle: the lower half of an ellipse outline.
-    let arc_w = 0.44;
-    let arc_top = top + cap_h * 0.42;
-    let arc_bottom = top + cap_h * 1.16;
-    let (ecx, ecy) = (cx, (arc_top + arc_bottom) / 2.0);
-    let (rx, ry) = (arc_w / 2.0, (arc_bottom - arc_top) / 2.0);
-    let stroke = 0.055;
-    if y >= ecy {
-        let outer = ((x - ecx) / rx).powi(2) + ((y - ecy) / ry).powi(2);
-        let inner = ((x - ecx) / (rx - stroke)).powi(2) + ((y - ecy) / (ry - stroke)).powi(2);
-        if outer <= 1.0 && inner >= 1.0 {
+    // A sound wave that fades out towards the edges: the voice in the middle
+    // stays, the noise around it is hushed down to dots.
+    const BARS: [f32; 5] = [0.10, 0.30, 0.54, 0.30, 0.10];
+    let (bar_w, gap) = (0.10, 0.045);
+    let left = 0.5 - (BARS.len() as f32 * bar_w + (BARS.len() - 1) as f32 * gap) / 2.0;
+    for (i, h) in BARS.iter().enumerate() {
+        let x0 = left + i as f32 * (bar_w + gap);
+        let (y0, y1) = (0.5 - h / 2.0, 0.5 + h / 2.0);
+        if in_round_rect(x, y, x0, y0, x0 + bar_w, y1, bar_w / 2.0) {
             return 2;
         }
-    }
-    // Stem and base
-    let stem_w = 0.055;
-    if (x - cx).abs() <= stem_w / 2.0 && y >= arc_bottom - 0.03 && y <= 0.83 {
-        return 2;
-    }
-    let base_w = 0.28;
-    if in_round_rect(x, y, cx - base_w / 2.0, 0.80, cx + base_w / 2.0, 0.855, stem_w / 2.0) {
-        return 2;
     }
     1
 }
