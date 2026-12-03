@@ -1,14 +1,13 @@
 name: Build
 
+# Builds and tests once per pull request (and again only when new commits are
+# pushed to it). Merging does not rebuild: release.yml publishes the exe this
+# workflow built for the merged pull request.
 on:
-  push:
-    branches: ["**"]
   pull_request:
-  # Publishing a release on GitHub builds the exe and attaches it.
-  release:
-    types: [published]
-  # Run by hand with "release" ticked to tag the commit as v<version> and
-  # publish a release with the exe attached.
+  # Run by hand to build any branch. Tick "release" to also tag the commit as
+  # v<version> and publish a release - for commits that reached main without
+  # a pull request.
   workflow_dispatch:
     inputs:
       release:
@@ -17,7 +16,12 @@ on:
         default: false
 
 permissions:
-  contents: write # attaching the exe to a published release
+  contents: write # publishing a release from a manual run
+
+# A new push to the same pull request cancels the run that is still going.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   windows:
@@ -72,17 +76,6 @@ jobs:
         with:
           name: MicNoiseCancel
           path: target/release/MicNoiseCancel.exe
-
-      - name: Attach to release
-        if: github.event_name == 'release'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = "${{ github.event.release.tag_name }}"
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          if ($tag.TrimStart('v') -ne $version) { throw "Release tag $tag does not match Cargo.toml version $version" }
-          gh release upload $tag target/release/MicNoiseCancel.exe --clobber
 
       - name: Publish release
         if: github.event_name == 'workflow_dispatch' && inputs.release
