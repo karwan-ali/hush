@@ -51,11 +51,11 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Mic Noise Cancel"
-      VALUE "ProductName", "Mic Noise Cancel"
+      VALUE "FileDescription", "Hush"
+      VALUE "ProductName", "Hush"
       VALUE "FileVersion", "{version}"
       VALUE "ProductVersion", "{version}"
-      VALUE "OriginalFilename", "MicNoiseCancel.exe"
+      VALUE "OriginalFilename", "Hush.exe"
     END
   END
   BLOCK "VarFileInfo"

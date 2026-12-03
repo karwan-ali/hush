@@ -11,7 +11,7 @@ use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Programs, SHGetKnownFolderPath};
 
-use crate::config::APP_TITLE;
+use crate::config::{APP_TITLE, OLD_APP_TITLE};
 use crate::i18n::{t, S};
 use crate::win::{from_wide_ptr, wide, wide_path};
 use crate::{log_info, log_warn};
@@ -23,6 +23,10 @@ pub enum Where {
 }
 
 pub fn location(place: Where) -> Option<PathBuf> {
+    Some(folder(place)?.join(format!("{APP_TITLE}.lnk")))
+}
+
+fn folder(place: Where) -> Option<PathBuf> {
     let id = match place {
         Where::Desktop => &FOLDERID_Desktop,
         Where::StartMenu => &FOLDERID_Programs,
@@ -31,7 +35,24 @@ pub fn location(place: Where) -> Option<PathBuf> {
     let hr = unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut raw) };
     let folder = (hr >= 0 && !raw.is_null()).then(|| unsafe { from_wide_ptr(raw) });
     unsafe { CoTaskMemFree(raw as *const _) };
-    Some(PathBuf::from(folder?).join(format!("{APP_TITLE}.lnk")))
+    folder.map(PathBuf::from)
+}
+
+/// Swap any "Mic Noise Cancel" shortcut, from before the app was called Hush,
+/// for a new one that points at this exe.
+pub fn migrate_old() {
+    for place in [Where::Desktop, Where::StartMenu] {
+        let Some(old) = folder(place).map(|f| f.join(format!("{OLD_APP_TITLE}.lnk"))) else { continue };
+        if !old.is_file() {
+            continue;
+        }
+        if let Err(e) = std::fs::remove_file(&old) {
+            log_warn!("Could not remove the old shortcut {}: {e}", old.display());
+            continue;
+        }
+        log_info!("Removed the old shortcut {}", old.display());
+        create(place);
+    }
 }
 
 pub fn exists(place: Where) -> bool {

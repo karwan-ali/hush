@@ -56,7 +56,7 @@ jobs:
       - name: Publish release
         if: steps.version.outputs.new == 'true'
         run: |
-          gh run download "${{ steps.build.outputs.run }}" -R "$REPO" -n MicNoiseCancel -D dist
+          gh run download "${{ steps.build.outputs.run }}" -R "$REPO" -n Hush -D dist
           version="${{ steps.version.outputs.version }}"
-          gh release create "v$version" dist/MicNoiseCancel.exe -R "$REPO" \
-            --target "$GITHUB_SHA" --title "Mic Noise Cancel $version" --generate-notes
+          gh release create "v$version" dist/Hush.exe -R "$REPO" \
+            --target "$GITHUB_SHA" --title "Hush $version" --generate-notes

@@ -1,14 +1,14 @@
 [package]
-name = "mic-noise-cancel"
-version = "2.3.0"
+name = "hush"
+version = "2.4.0"
 edition = "2021"
-description = "Real-time microphone noise suppression for Windows"
+description = "Real-time microphone noise suppression and meeting notes for Windows"
 license-file = "LICENSE"
 publish = false
 build = "build.rs"
 
 [[bin]]
-name = "MicNoiseCancel"
+name = "Hush"
 path = "src/main.rs"
 
 [dependencies]

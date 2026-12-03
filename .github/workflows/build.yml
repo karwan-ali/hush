@@ -50,12 +50,12 @@ jobs:
       - name: Smoke test
         shell: pwsh
         run: |
-          $exe = "target\release\MicNoiseCancel.exe"
+          $exe = "target\release\Hush.exe"
           "Size: {0:N0} KB" -f ((Get-Item $exe).Length / 1KB)
           $p = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 8
           if ($p.HasExited) {
-            Get-Content "$env:APPDATA\MicNoiseCancel\app.log" -ErrorAction SilentlyContinue
+            Get-Content "$env:APPDATA\Hush\app.log" -ErrorAction SilentlyContinue
             throw "The app exited after start with code $($p.ExitCode)"
           }
           $p.Refresh()
@@ -75,12 +75,12 @@ jobs:
 
           Stop-Process -Id $p.Id
           "--- app.log ---"
-          Get-Content "$env:APPDATA\MicNoiseCancel\app.log"
+          Get-Content "$env:APPDATA\Hush\app.log"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MicNoiseCancel
-          path: target/release/MicNoiseCancel.exe
+          name: Hush
+          path: target/release/Hush.exe
 
       - name: Publish release
         if: github.event_name == 'workflow_dispatch' && inputs.release
@@ -89,7 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          gh release create "v$version" target/release/MicNoiseCancel.exe --target $env:GITHUB_SHA --title "Mic Noise Cancel $version" --generate-notes
+          gh release create "v$version" target/release/Hush.exe --target $env:GITHUB_SHA --title "Hush $version" --generate-notes
 
       - uses: actions/upload-artifact@v4
         if: always()

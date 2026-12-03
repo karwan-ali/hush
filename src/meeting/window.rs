@@ -27,7 +27,7 @@ use crate::i18n::{self, t, tf, S};
 use crate::settings::{self, set_check, set_meter, set_text, COL_ERR, COL_MUTED};
 use crate::win::{self, wide, MessageKind};
 
-const CLASS: &str = "MicNoiseCancelMeetings";
+const CLASS: &str = "HushMeetings";
 pub const WM_MODELS: u32 = WM_APP + 20;
 
 const TIMER_TICK: usize = 1;

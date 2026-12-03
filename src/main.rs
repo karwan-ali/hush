@@ -1,4 +1,4 @@
-//! Mic Noise Cancel - real-time microphone noise suppression for Windows.
+//! Hush - real-time microphone noise suppression and meeting notes for Windows.
 //!
 //! Lives in the system tray, cleans up the microphone and sends the result to
 //! a virtual audio cable that Teams, Zoom or Discord can pick as their mic.

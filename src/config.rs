@@ -1,4 +1,4 @@
-//! Persistent settings, stored as JSON under %APPDATA%\MicNoiseCancel.
+//! Persistent settings, stored as JSON under %APPDATA%\Hush.
 //!
 //! The file format is the same one the Python version wrote, so existing
 //! settings carry over.
@@ -10,8 +10,12 @@ use serde::{Deserialize, Serialize};
 use crate::dsp::EnhancerParams;
 use crate::neural::NeuralModel;
 
-pub const APP_NAME: &str = "MicNoiseCancel";
-pub const APP_TITLE: &str = "Mic Noise Cancel";
+pub const APP_NAME: &str = "Hush";
+pub const APP_TITLE: &str = "Hush";
+/// The names the app had before it became Hush. Folders, the autostart entry
+/// and shortcuts under these names are moved over on the first start.
+pub const OLD_APP_NAME: &str = "MicNoiseCancel";
+pub const OLD_APP_TITLE: &str = "Mic Noise Cancel";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -222,6 +226,30 @@ impl Config {
         }
         serde_json::from_value(merged).unwrap_or(defaults)
     }
+}
+
+/// Move %APPDATA%\MicNoiseCancel and %LOCALAPPDATA%\MicNoiseCancel (settings,
+/// log and downloaded models) to their new names, unless the new folder is
+/// already there. Runs before anything creates the new folders. Returns what
+/// happened, for the log, which isn't open yet.
+pub fn migrate_old_dirs() -> Vec<String> {
+    let mut notes = Vec::new();
+    for var in ["APPDATA", "LOCALAPPDATA"] {
+        let Some(base) = std::env::var_os(var).map(PathBuf::from) else { continue };
+        notes.extend(migrate_dir(&base));
+    }
+    notes
+}
+
+fn migrate_dir(base: &Path) -> Option<String> {
+    let (old, new) = (base.join(OLD_APP_NAME), base.join(APP_NAME));
+    if !old.is_dir() || new.exists() {
+        return None;
+    }
+    Some(match std::fs::rename(&old, &new) {
+        Ok(()) => format!("Moved {} to {}", old.display(), new.display()),
+        Err(e) => format!("Could not move {} to {}: {e}", old.display(), new.display()),
+    })
 }
 
 pub fn config_dir() -> PathBuf {

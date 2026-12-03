@@ -327,7 +327,7 @@ impl Builder<'_> {
 
 // --------------------------------------------------------------- level meter
 
-pub(crate) const METER_CLASS: &str = "MicNoiseCancelMeter";
+pub(crate) const METER_CLASS: &str = "HushMeter";
 
 /// Pack a level and a colour into the meter's user data.
 fn meter_value(level_db: f32, active: bool) -> isize {
@@ -416,8 +416,8 @@ pub(crate) fn register_classes() {
     });
 }
 
-const SETTINGS_CLASS: &str = "MicNoiseCancelSettings";
-const PAGE_CLASS: &str = "MicNoiseCancelPage";
+const SETTINGS_CLASS: &str = "HushSettings";
+const PAGE_CLASS: &str = "HushPage";
 
 /// A tab page: paints its background and hands everything its controls
 /// report on to the settings window, which handles all of it in one place.
