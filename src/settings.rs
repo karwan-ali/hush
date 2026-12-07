@@ -511,7 +511,8 @@ impl App {
         };
 
         let class = wide(SETTINGS_CLASS);
-        let title = wide(&tf(S::SettingsTitle, &[("app", APP_TITLE)]));
+        let app = format!("{APP_TITLE} {VERSION}"); // the installed version, on every tab
+        let title = wide(&tf(S::SettingsTitle, &[("app", &app)]));
         let hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_APPWINDOW,
