@@ -44,8 +44,12 @@ jobs:
             echo "::error::$GITHUB_SHA did not come from a merged pull request. Run Build by hand with 'release' ticked instead."
             exit 1
           fi
-          run=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$head&status=success&per_page=1" \
-            --jq '.workflow_runs[0].id // empty')
+          # Filter on the conclusion here rather than with status=success in
+          # the query: that filter goes through an index that can lag minutes
+          # behind, and a pull request merged soon after its build finished
+          # then looked as if it had no successful build at all.
+          run=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$head&per_page=100" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty')
           if [ -z "$run" ]; then
             echo "::error::No successful Build run for the pull request's last commit $head. Run Build by hand with 'release' ticked instead."
             exit 1
