@@ -160,7 +160,8 @@ quickest way to check that the microphone actually works. The input meter shows
 the level after the neural network, and when *Minimum voice level* is on, a line
 on it marks where that level is.
 
-The **Advanced** tab has the controls behind the levels:
+The **Advanced** tab has the same level meters at the top, so you can watch them
+while you tune, and the controls behind the levels:
 
 | Control | Meaning |
 |---|---|
@@ -190,9 +191,9 @@ much text the model sees at once, and where the recordings are kept.
   or lower *Voice threshold* half a step.
 - **Background noise slips through in the pauses:** raise *Voice threshold*.
 - **A colleague's voice comes through while you're quiet:** set *Minimum voice
-  level*, not *Voice threshold*. Speak normally and watch the *In* meter on the
-  General tab, let your colleague speak, and put the slider between the two. The
-  line on the meter shows where it is. This works with a headset, where your
+  level*, not *Voice threshold*. Speak normally and watch the *In* meter, let
+  your colleague speak, and put the slider between the two. The line on the
+  meter shows where it is, and the *Out* meter turns green when the gate opens. This works with a headset, where your
   voice is roughly 25-30 dB louder at the microphone than someone a couple of
   metres away. With a laptop microphone the difference is usually too small.
 - **The voice sounds hollow or watery:** lower *Reduction strength* to
