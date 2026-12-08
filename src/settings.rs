@@ -143,9 +143,9 @@ const SLIDERS: [SliderDef; 12] = [
     slider!(makeup_gain_db, SettingsOutputGain, HelpMakeupGain, -12.0, 18.0, "dB", false, ADVANCED),
     slider!(gate_floor_db, SettingsGateFloor, HelpGateFloor, -80.0, -6.0, "dB", false, ADVANCED),
     slider!(vad_threshold_db, SettingsVadThreshold, HelpVadThreshold, 0.3, 5.0, "dB", false, ADVANCED),
-    // Its range is the level meters' range, so the mark on the input meter
-    // can always show where it is.
-    slider!(min_level_db, SettingsMinLevel, HelpMinLevel, MIN_LEVEL_OFF_DB, -20.0, "dBFS", true, ADVANCED, true),
+    // Its range lies within the level meters' range, so the mark on the input
+    // meter can always show where it is.
+    slider!(min_level_db, SettingsMinLevel, HelpMinLevel, MIN_LEVEL_OFF_DB, -10.0, "dBFS", true, ADVANCED, true),
     slider!(vad_hangover_ms, SettingsHangover, HelpHangover, 50.0, 700.0, "ms", true, ADVANCED),
     slider!(gate_attack_ms, SettingsAttack, HelpAttack, 1.0, 60.0, "ms", true, ADVANCED),
     slider!(gate_release_ms, SettingsRelease, HelpRelease, 30.0, 800.0, "ms", true, ADVANCED),
@@ -212,8 +212,10 @@ pub struct SettingsWindow {
     cable_button: HWND,
     cable_missing: bool,
     presets: [HWND; 3],
-    meter_in: HWND,
-    meter_out: HWND,
+    /// The level meters, on the General tab and again on the Advanced tab,
+    /// so they can be watched while the gate is tuned.
+    meter_in: [HWND; 2],
+    meter_out: [HWND; 2],
     speech: HWND,
     speech_state: Option<bool>,
     monitor_check: HWND,
@@ -509,7 +511,7 @@ pub(crate) fn dpi_scale() -> f32 {
 }
 
 const CLIENT_W: i32 = 560;
-const CLIENT_H: i32 = 657;
+const CLIENT_H: i32 = 725;
 
 impl App {
     pub fn open_settings(&mut self) {
@@ -610,8 +612,8 @@ impl App {
             cable_button: std::ptr::null_mut(),
             cable_missing: false,
             presets: [std::ptr::null_mut(); 3],
-            meter_in: std::ptr::null_mut(),
-            meter_out: std::ptr::null_mut(),
+            meter_in: [std::ptr::null_mut(); 2],
+            meter_out: [std::ptr::null_mut(); 2],
             speech: std::ptr::null_mut(),
             speech_state: None,
             monitor_check: std::ptr::null_mut(),
@@ -844,8 +846,10 @@ impl App {
         let status = self.engine.status();
         let mark = (self.cfg.min_level_db > MIN_LEVEL_OFF_DB).then_some(self.cfg.min_level_db);
         let Some(s) = &mut self.settings else { return };
-        set_meter_marked(s.meter_in, status.in_level_db, true, mark);
-        set_meter(s.meter_out, status.out_level_db, status.speech);
+        for (&m_in, &m_out) in s.meter_in.iter().zip(&s.meter_out) {
+            set_meter_marked(m_in, status.in_level_db, true, mark);
+            set_meter(m_out, status.out_level_db, status.speech);
+        }
 
         let (head, colour, hint) = if let Some(err) = &status.error {
             (t(S::StatusError), COL_ERR, err.clone())
@@ -1001,9 +1005,9 @@ fn build_controls(w: &mut SettingsWindow) {
 
     b.group(t(S::SettingsLevels), x0, y, gw, 80);
     b.label(t(S::SettingsMeterIn), ix, y + 19, 40, 18, Some(S::HelpMeterIn));
-    b.w.meter_in = b.meter(ix + 48, y + 21, iw - 48, S::HelpMeterIn);
+    b.w.meter_in[0] = b.meter(ix + 48, y + 21, iw - 48, S::HelpMeterIn);
     b.label(t(S::SettingsMeterOut), ix, y + 38, 40, 18, Some(S::HelpMeterOut));
-    b.w.meter_out = b.meter(ix + 48, y + 40, iw - 48, S::HelpMeterOut);
+    b.w.meter_out[0] = b.meter(ix + 48, y + 40, iw - 48, S::HelpMeterOut);
     b.w.speech = b.hint("", ix, y + 58, iw, 18);
     y += 80 + gap;
 
@@ -1020,6 +1024,15 @@ fn build_controls(w: &mut SettingsWindow) {
     // --------------------------------------------------------- Advanced
     b.page = ADVANCED;
     let mut y = top;
+    // The same meters as on General, without the speech line: the output
+    // meter turns green while the gate is open.
+    b.group(t(S::SettingsLevels), x0, y, gw, 62);
+    b.label(t(S::SettingsMeterIn), ix, y + 19, 40, 18, Some(S::HelpMeterIn));
+    b.w.meter_in[1] = b.meter(ix + 48, y + 21, iw - 48, S::HelpMeterIn);
+    b.label(t(S::SettingsMeterOut), ix, y + 38, 40, 18, Some(S::HelpMeterOut));
+    b.w.meter_out[1] = b.meter(ix + 48, y + 40, iw - 48, S::HelpMeterOut);
+    y += 62 + gap;
+
     b.group(t(S::SettingsNoiseReduction), x0, y, gw, 132);
     for (i, def) in SLIDERS[1..5].iter().enumerate() {
         b.slider(def, ix, y + 20 + i as i32 * 27, iw);

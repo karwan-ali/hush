@@ -322,9 +322,10 @@ strings! {
          the minimum voice level, when it is on.\n\nIf the meter does not move at all, \
          the wrong microphone is selected or it is muted in Windows.";
     HelpMeterOut =>
-        "Nivån som skickas vidare. Ska följa rösten och falla till ingenting i pauserna.",
+        "Nivån som skickas vidare. Ska följa rösten och falla till ingenting i \
+         pauserna.\n\nGrön när grinden är öppen, grå när den är stängd.",
         "The level being sent on. It should follow your voice and drop to nothing in \
-         the pauses.";
+         the pauses.\n\nGreen while the gate is open, grey while it is closed.";
     HelpMonitorEnabled =>
         "Spelar upp det rensade ljudet i dina hörlurar så att du hör resultatet.\n\n\
          Använd vid inställning och stäng av före samtalet, annars hör du dig själv hela \
@@ -399,17 +400,17 @@ strings! {
     HelpMinLevel =>
         "Hur starkt ljudet måste vara för att grinden ska öppna. Stänger ute röster som \
          är längre från mikrofonen än din, till exempel en kollega i rummet.\n\nPrata \
-         som vanligt och titta på mätaren In på fliken Allmänt, låt sedan kollegan prata. \
-         Dra reglaget till mellan de två; strecket på mätaren visar var gränsen ligger. \
-         När grinden väl är öppen räcker 15 dB mindre, så svaga ordslut kapas inte.\n\n\
+         som vanligt och titta på mätaren In, låt sedan kollegan prata. Dra reglaget \
+         till mellan de två; strecket på mätaren visar var gränsen ligger. När grinden \
+         väl är öppen räcker 15 dB mindre, så svaga ordslut kapas inte.\n\n\
          Fungerar när du är tydligt närmare mikrofonen än den du vill stänga ute, som \
          med headset. Med en laptopmikrofon är skillnaden oftast för liten. Av: bara \
          rösttröskeln avgör.",
         "How loud a sound must be to open the gate. Keeps out voices further from the \
          microphone than yours, such as a colleague in the room.\n\nSpeak normally and \
-         watch the In meter on the General tab, then let your colleague speak. Drag the \
-         slider to between the two; the line on the meter shows where the limit is. Once \
-         the gate is open, 15 dB less keeps it open, so quiet word endings are not cut.\n\n\
+         watch the In meter, then let your colleague speak. Drag the slider to between \
+         the two; the line on the meter shows where the limit is. Once the gate is open, \
+         15 dB less keeps it open, so quiet word endings are not cut.\n\n\
          Works when you are clearly closer to the microphone than the voice you want to \
          keep out, as with a headset. With a laptop microphone the difference is usually \
          too small. Off: only the voice threshold decides.";
