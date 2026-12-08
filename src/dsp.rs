@@ -4,7 +4,7 @@
 //!
 //! ```text
 //!     high-pass shaping -> STFT (WOLA, sqrt-Hann, 50% overlap)
-//!     -> log-SNR VAD with hysteresis and hangover
+//!     -> log-SNR VAD with hysteresis and hangover, optionally a level floor
 //!     -> noise PSD tracking (bias-corrected sliding-window minimum)
 //!     -> decision-directed a priori SNR -> floored Wiener gain
 //!     -> spectral + temporal gain smoothing
@@ -44,6 +44,13 @@ const PRIME_FRAMES: u64 = 10; // frames of pure observation before the gate may 
 const VAD_HYSTERESIS_DB: f32 = 0.5;
 const VAD_BAND_HZ: (f32, f32) = (250.0, 4500.0);
 
+/// `min_level_db` at or below this means the level floor is off.
+pub const MIN_LEVEL_OFF_DB: f32 = -60.0;
+/// Once open, the gate stays open on this much less than `min_level_db`, so
+/// the quiet ends of your own words keep it open while a distant voice, well
+/// below the floor, still cannot.
+const LEVEL_HYSTERESIS_DB: f32 = 15.0;
+
 const LIMITER_CEILING: f32 = 0.98;
 
 pub fn db_to_lin(db: f32) -> f32 {
@@ -63,6 +70,12 @@ pub struct EnhancerParams {
     pub input_gain_db: f32,
     pub makeup_gain_db: f32,
     pub gate_enabled: bool,
+    /// How loud (dBFS, after input gain) a frame must be to open the gate,
+    /// on top of the voice threshold. The voice threshold measures how far a
+    /// sound stands above the remaining background, which a neural network
+    /// makes nearly the same for a distant voice as for yours; this measures
+    /// how loud it is, which is what distance changes.
+    pub min_level_db: f32,
 }
 
 impl Default for EnhancerParams {
@@ -78,6 +91,7 @@ impl Default for EnhancerParams {
             input_gain_db: 0.0,
             makeup_gain_db: 0.0,
             gate_enabled: true,
+            min_level_db: MIN_LEVEL_OFF_DB,
         }
     }
 }
@@ -141,6 +155,8 @@ pub struct SpeechEnhancer {
     pub speech: bool,
     pub gate_db: f32,
     pub vad_score_db: f32,
+    /// The level the gate compares with `min_level_db`, in dBFS.
+    pub level_db: f32,
 }
 
 impl SpeechEnhancer {
@@ -219,6 +235,7 @@ impl SpeechEnhancer {
             speech: false,
             gate_db: -120.0,
             vad_score_db: 0.0,
+            level_db: -120.0,
         };
         enh.set_params(params);
         enh
@@ -370,12 +387,26 @@ impl SpeechEnhancer {
         let score = 10.0 * sum / (hi - lo).max(1) as f32;
         self.vad_score_db = score;
 
+        // The frame's level in dBFS, from the same fast-smoothed periodogram:
+        // with the sqrt-Hann window, the mean square is 4 * sum|X|^2 / N^2.
+        // It comes after the high-pass, so rumble cannot hold the gate open.
+        let power: f32 = self.p_vad[1..].iter().sum();
+        let n = self.nfft as f32;
+        self.level_db = 10.0 * (4.0 * power / (n * n)).max(1e-12).log10();
+        let loud = if self.params.min_level_db <= MIN_LEVEL_OFF_DB {
+            true
+        } else if self.hang > 0 {
+            self.level_db >= self.params.min_level_db - LEVEL_HYSTERESIS_DB
+        } else {
+            self.level_db >= self.params.min_level_db
+        };
+
         if self.frames < PRIME_FRAMES {
             self.hang = 0;
             return false;
         }
 
-        if score >= self.vad_on_db {
+        if score >= self.vad_on_db && loud {
             self.hang = self.hang_frames; // clearly speech: hold wide open
         } else if score >= self.vad_off_db {
             self.hang = (self.hang - 1).max(0); // ambiguous: start closing
@@ -626,6 +657,92 @@ mod tests {
             eprintln!("{room:>10}: gate opens within {worst:.0} ms of speech");
             assert!(worst <= 50.0, "{room}: onset {worst:.0} ms");
         }
+    }
+
+    #[test]
+    fn level_reads_dbfs() {
+        let mut enh = SpeechEnhancer::new(SR, HOP, EnhancerParams::default());
+        let mut buf = [0.0f32; HOP];
+        for amp in [0.5f32, 0.05, 0.005] {
+            let mut level = 0.0;
+            for i in 0..(SR as usize / HOP) {
+                for (j, s) in buf.iter_mut().enumerate() {
+                    let t = (i * HOP + j) as f32 / SR as f32;
+                    *s = amp * (2.0 * std::f32::consts::PI * 1000.0 * t).sin();
+                }
+                enh.process(&mut buf);
+                level = enh.level_db;
+            }
+            let want = 20.0 * (amp / 2f32.sqrt()).log10();
+            assert!((level - want).abs() < 0.5, "sine at {want:.1} dBFS reads {level:.1}");
+        }
+    }
+
+    /// Frames within `below` dB of the signal's loudest frame.
+    fn strong(x: &[f32], below: f32) -> Vec<bool> {
+        let levels: Vec<f32> = x.chunks_exact(HOP).map(db).collect();
+        let top = levels.iter().cloned().fold(f32::MIN, f32::max);
+        levels.iter().map(|&l| l > top - below).collect()
+    }
+
+    /// Once the background is gone, a voice across the room stands as far
+    /// above it as yours does, so the voice threshold cannot tell them apart.
+    /// Only the level can: it is about 30 dB lower at the microphone.
+    #[test]
+    fn min_level_keeps_a_distant_voice_out() {
+        let mut rng = Rng::new(21);
+        let n = (13.0 * SR as f32) as usize;
+        let (mut own, mut other) = (vec![0.0f32; n], vec![0.0f32; n]);
+        let place = |dst: &mut [f32], start: f32, len: f32, gain: f32, rng: &mut Rng| {
+            let seg = synth_speech(len, rng);
+            let i = (start * SR as f32) as usize;
+            for (d, s) in dst[i..].iter_mut().zip(&seg) {
+                *d = s * gain;
+            }
+        };
+        let far = db_to_lin(-30.0);
+        place(&mut own, 2.5, 1.2, 1.0, &mut rng);
+        place(&mut other, 4.4, 1.3, far, &mut rng);
+        place(&mut own, 6.5, 1.0, 1.0, &mut rng);
+        place(&mut other, 8.4, 1.2, far, &mut rng);
+        place(&mut own, 10.5, 1.3, 1.0, &mut rng);
+        let mixed: Vec<f32> = own.iter().zip(&other).map(|(&a, &b)| a + b + rng.normal() * 0.0005).collect();
+        let own_db = db(&select(&own, &frames_to_samples(&strong(&own, 20.0))));
+        let other_db = db(&select(&other, &frames_to_samples(&strong(&other, 20.0))));
+        eprintln!("own voice {own_db:.1} dBFS, distant voice {other_db:.1} dBFS");
+
+        let warm = (2.2 * FPS) as usize;
+        let mask = |x: &[f32]| -> Vec<bool> {
+            strong(x, 20.0).into_iter().enumerate().map(|(i, m)| m && i >= warm).collect()
+        };
+        let (mine, theirs) = (mask(&own), mask(&other));
+        let measure = |min_level_db: f32| {
+            let mut enh = SpeechEnhancer::new(SR, HOP, EnhancerParams { min_level_db, ..Default::default() });
+            let (_, gates, flags) = run(&mut enh, &mixed);
+            let n = gates.len().min(mine.len());
+            let open = |m: &[bool]| {
+                let total = m[..n].iter().filter(|&&b| b).count() as f32;
+                (0..n).filter(|&i| m[i] && flags[i]).count() as f32 / total
+            };
+            let gate = |m: &[bool]| median(select(&gates[..n], &m[..n]));
+            (open(&mine), open(&theirs), gate(&mine), gate(&theirs))
+        };
+
+        let (_, theirs_before, _, gate_before) = measure(MIN_LEVEL_OFF_DB);
+        eprintln!("without a level floor the distant voice opens the gate {:.0}% of the time", theirs_before * 100.0);
+        assert!(theirs_before > 0.8, "the test no longer has a distant voice the threshold lets through");
+        assert!(gate_before > -3.0);
+
+        let (mine_on, theirs_on, my_gate, their_gate) = measure(-40.0);
+        eprintln!(
+            "floor at -40 dBFS: own voice {:.0}% (gate {my_gate:.1} dB), distant voice {:.0}% (gate {their_gate:.1} dB)",
+            mine_on * 100.0,
+            theirs_on * 100.0
+        );
+        assert!(mine_on > 0.9, "own voice detected {:.2}", mine_on);
+        assert!(my_gate > -2.0, "gate on own voice {my_gate:.1}");
+        assert!(theirs_on < 0.05, "distant voice detected {:.2}", theirs_on);
+        assert!(their_gate < -35.0, "gate on distant voice {their_gate:.1}");
     }
 
     #[test]

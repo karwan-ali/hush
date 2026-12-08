@@ -156,7 +156,9 @@ The tables below summarise the same text.
 The **General** tab has the devices, the three levels, level meters,
 monitoring, startup and the shortcut button. The meters show input and output
 levels live, along with whether speech is being detected right now. They're the
-quickest way to check that the microphone actually works.
+quickest way to check that the microphone actually works. The input meter shows
+the level after the neural network, and when *Minimum voice level* is on, a line
+on it marks where that level is.
 
 The **Advanced** tab has the controls behind the levels:
 
@@ -168,6 +170,7 @@ The **Advanced** tab has the controls behind the levels:
 | **Silence completely between sentences** | The noise gate. With it off, the app does plain noise reduction. |
 | **Gate depth** | How quiet the pauses get. -60 dB is effectively silent. |
 | **Voice threshold** | How much speech it takes to open the gate. **This is the one to try first** if something sounds wrong. |
+| **Minimum voice level** | How loud a sound must be to open the gate. Keeps out a colleague talking in the room, as long as you're much closer to the microphone than they are. Off by default. |
 | **Hold time** | How long the gate stays open after the last syllable. |
 | **Attack / release** | How quickly the gate opens and closes. |
 | **Neural network** | Off, RNNoise (light) or DeepFilterNet (best). See [Neural networks](#neural-networks). |
@@ -186,6 +189,12 @@ much text the model sees at once, and where the recordings are kept.
 - **Word endings or quiet words get cut off:** raise *Hold time* to 250-350 ms,
   or lower *Voice threshold* half a step.
 - **Background noise slips through in the pauses:** raise *Voice threshold*.
+- **A colleague's voice comes through while you're quiet:** set *Minimum voice
+  level*, not *Voice threshold*. Speak normally and watch the *In* meter on the
+  General tab, let your colleague speak, and put the slider between the two. The
+  line on the meter shows where it is. This works with a headset, where your
+  voice is roughly 25-30 dB louder at the microphone than someone a couple of
+  metres away. With a laptop microphone the difference is usually too small.
 - **The voice sounds hollow or watery:** lower *Reduction strength* to
   18-22 dB, or pick Balanced.
 - **There's a click when the gate opens:** raise *Attack* to 15-20 ms.
@@ -281,6 +290,12 @@ Audio is processed in 10 ms blocks at 48 kHz. For each block:
    250-4500 Hz speech band. That beats raw band energy by a wide margin at low
    SNR: a couple of formants are enough to register, while bands with only
    noise in them contribute almost nothing.
+   The score says how far a sound stands above the background, not how loud it
+   is, so a voice across the room scores about as high as yours once the neural
+   network has removed the room around it. *Minimum voice level* adds what
+   distance does change: with it on, a frame must also be that loud (in dBFS,
+   after the high-pass) to open the gate. Once the gate is open, 15 dB less
+   keeps it open, so the quiet ends of your words aren't cut.
 5. **Noise gate** that attenuates to -60 dB when nobody speaks. It's smoothed
    in decibels, so the attack and release times mean what they say.
 6. **Limiter** that makes sure nothing clips.
@@ -362,8 +377,12 @@ GUI framework and no browser engine. A few things keep it small:
 - **About 1.6 seconds** after starting, the app is still learning the room, and
   audio passes almost untouched during that time.
 - **One voice at a time.** The app tells *speech* from *noise*, not *your voice*
-  from *someone else's*. A colleague talking clearly next to you will be heard.
-  Filtering them out would take speaker recognition, which this app doesn't
+  from *someone else's*. A colleague talking clearly next to you will be heard,
+  and the neural network makes their voice as clean as yours by removing the
+  room around it. *Minimum voice level* keeps them out while you're quiet, as
+  long as they're much quieter at the microphone than you are. While you speak
+  the gate is open, so a colleague talking at the same time is still heard;
+  filtering them out would take speaker recognition, which this app doesn't
   have.
 - **At very low SNR** (your voice less than about 3 dB above the background)
   the gate becomes unreliable. Try Balanced, or move the microphone closer.
@@ -392,7 +411,8 @@ shipped exe.
 
 - **Signal processing:** perfect reconstruction, noise reduction and speech
   preservation in two kinds of room, gate behaviour and onset latency, the
-  limiter, live parameter changes, and robustness against silence and
+  level reading in dBFS, *Minimum voice level* keeping out a voice 30 dB quieter
+  than yours while yours gets through, the limiter, live parameter changes, and robustness against silence and
   overdriven input.
 - **Neural networks:** DeepFilterNet loads, removes noise and keeps speech in
   both rooms, never mutes a frame or skips a stage, leaves loud speech

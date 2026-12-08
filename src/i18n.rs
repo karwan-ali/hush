@@ -233,6 +233,8 @@ strings! {
     SettingsGateEnabled => "Tysta helt mellan meningarna", "Silence completely between sentences";
     SettingsGateFloor => "Grindens djup", "Gate depth";
     SettingsVadThreshold => "Rösttröskel", "Voice threshold";
+    SettingsMinLevel => "Minsta röstnivå", "Minimum voice level";
+    SettingsLevelOff => "Av", "Off";
     SettingsHangover => "Efterhäng", "Hold time";
     SettingsAttack => "Öppningstid", "Attack";
     SettingsRelease => "Stängningstid", "Release";
@@ -311,12 +313,14 @@ strings! {
          the \"only my voice should be heard\" mode. Switch to Balanced if quiet words \
          get cut off.";
     HelpMeterIn =>
-        "Nivån som kommer in från mikrofonen, före behandling. Ska röra sig tydligt när \
-         du pratar.\n\nRör den sig inte alls är fel mikrofon vald, eller så är den \
-         avstängd i Windows.",
-        "The level coming in from the microphone, before processing. It should move \
-         clearly when you speak.\n\nIf it does not move at all, the wrong microphone is \
-         selected or it is muted in Windows.";
+        "Nivån från mikrofonen, efter det neurala nätverket men före resten av \
+         brusreduceringen. Ska röra sig tydligt när du pratar.\n\nStrecket visar Minsta \
+         röstnivå, när den är på.\n\nRör sig mätaren inte alls är fel mikrofon vald, \
+         eller så är den avstängd i Windows.",
+        "The level from the microphone, after the neural network but before the rest of \
+         the noise reduction. It should move clearly when you speak.\n\nThe line shows \
+         the minimum voice level, when it is on.\n\nIf the meter does not move at all, \
+         the wrong microphone is selected or it is muted in Windows.";
     HelpMeterOut =>
         "Nivån som skickas vidare. Ska följa rösten och falla till ingenting i pauserna.",
         "The level being sent on. It should follow your voice and drop to nothing in \
@@ -384,10 +388,31 @@ strings! {
     HelpVadThreshold =>
         "Hur mycket tal som krävs för att grinden ska öppna.\n\nDet här är reglaget att \
          röra först. Höj om bakgrundsljud slinker igenom i pauserna. Sänk om svaga eller \
-         inledande ord kapas.",
+         inledande ord kapas.\n\nDet stänger inte ute en kollega som pratar i rummet: när \
+         det neurala nätverket har tagit bort bakgrunden sticker deras röst ut lika \
+         tydligt som din. Använd Minsta röstnivå för det.",
         "How much speech it takes to open the gate.\n\nThis is the slider to try first. \
          Raise it if background sound slips through in the pauses. Lower it if quiet or \
-         opening words get cut off.";
+         opening words get cut off.\n\nIt does not keep out a colleague talking in the \
+         room: once the neural network has removed the background, their voice stands out \
+         as clearly as yours. Use Minimum voice level for that.";
+    HelpMinLevel =>
+        "Hur starkt ljudet måste vara för att grinden ska öppna. Stänger ute röster som \
+         är längre från mikrofonen än din, till exempel en kollega i rummet.\n\nPrata \
+         som vanligt och titta på mätaren In på fliken Allmänt, låt sedan kollegan prata. \
+         Dra reglaget till mellan de två; strecket på mätaren visar var gränsen ligger. \
+         När grinden väl är öppen räcker 15 dB mindre, så svaga ordslut kapas inte.\n\n\
+         Fungerar när du är tydligt närmare mikrofonen än den du vill stänga ute, som \
+         med headset. Med en laptopmikrofon är skillnaden oftast för liten. Av: bara \
+         rösttröskeln avgör.",
+        "How loud a sound must be to open the gate. Keeps out voices further from the \
+         microphone than yours, such as a colleague in the room.\n\nSpeak normally and \
+         watch the In meter on the General tab, then let your colleague speak. Drag the \
+         slider to between the two; the line on the meter shows where the limit is. Once \
+         the gate is open, 15 dB less keeps it open, so quiet word endings are not cut.\n\n\
+         Works when you are clearly closer to the microphone than the voice you want to \
+         keep out, as with a headset. With a laptop microphone the difference is usually \
+         too small. Off: only the voice threshold decides.";
     HelpHangover =>
         "Hur länge grinden hålls öppen efter sista stavelsen.\n\nHöj mot 300 ms om \
          ordslut och väsljud som „s“ kapas. Sänk om det dröjer för länge innan det blir \

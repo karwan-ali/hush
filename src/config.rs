@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dsp::EnhancerParams;
+use crate::dsp::{EnhancerParams, MIN_LEVEL_OFF_DB};
 use crate::neural::NeuralModel;
 
 pub const APP_NAME: &str = "Hush";
@@ -45,6 +45,10 @@ pub struct Config {
     pub highpass_hz: f32,
     pub input_gain_db: f32,
     pub makeup_gain_db: f32,
+    /// How loud a sound must be to open the gate, in dBFS. At
+    /// MIN_LEVEL_OFF_DB or below it is off, and only the voice threshold
+    /// decides. Not part of the presets: it depends on the microphone.
+    pub min_level_db: f32,
     pub use_rnnoise: bool,
     /// DeepFilterNet replaces RNNoise as the first stage when on. A separate
     /// flag rather than a new enum, so older files keep their meaning.
@@ -102,6 +106,7 @@ impl Default for Config {
             highpass_hz: 90.0,
             input_gain_db: 0.0,
             makeup_gain_db: 0.0,
+            min_level_db: MIN_LEVEL_OFF_DB,
             use_rnnoise: true,
             use_deepfilternet: false,
             deepfilter_limit_db: 100.0,
@@ -185,6 +190,7 @@ impl Config {
             input_gain_db: self.input_gain_db,
             makeup_gain_db: self.makeup_gain_db,
             gate_enabled: self.gate_enabled,
+            min_level_db: self.min_level_db,
         }
     }
 
@@ -318,6 +324,9 @@ mod tests {
         cfg.reduction_db = 17.0;
         assert_eq!(cfg.detect_preset(), None);
         assert_eq!(Config::default().detect_preset(), Some(Preset::Aggressive));
+        let mut cfg = Config::default();
+        cfg.min_level_db = -40.0;
+        assert_eq!(cfg.detect_preset(), Some(Preset::Aggressive), "the level floor is not part of a preset");
     }
 
     #[test]
@@ -338,6 +347,7 @@ mod tests {
         assert_eq!(cfg.reduction_db, 22.0);
         assert_eq!(cfg.language.as_deref(), Some("sv"));
         assert_eq!(cfg.highpass_hz, 90.0, "a bad value keeps the default");
+        assert_eq!(cfg.min_level_db, MIN_LEVEL_OFF_DB, "files from before the level floor leave it off");
         assert_eq!(Config::from_json("not json"), Config::default());
     }
 
@@ -363,6 +373,7 @@ mod tests {
         cfg.input_device = Some("Mic \"quoted\" ö".into());
         cfg.set_neural_model(NeuralModel::DeepFilterNet);
         cfg.deepfilter_limit_db = 24.0;
+        cfg.min_level_db = -42.0;
         let text = serde_json::to_string_pretty(&cfg).unwrap();
         assert_eq!(Config::from_json(&text), cfg);
     }

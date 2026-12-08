@@ -16,6 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::app::{neural_label, preset_label, trim_working_set, with_app, App};
 use crate::config::{self, Config, Preset, APP_TITLE, VERSION};
 use crate::devices::{self, Kind};
+use crate::dsp::MIN_LEVEL_OFF_DB;
 use crate::i18n::{self, t, tf, Lang, S};
 use crate::meeting::summarizer::{SumError, Think, CONTEXT_CHOICES};
 use crate::neural::NeuralModel;
@@ -84,6 +85,7 @@ const COL_METER_BG: COLORREF = rgb(0xe3, 0xe6, 0xea);
 const COL_METER_OK: COLORREF = rgb(0x2e, 0xc4, 0x7b);
 const COL_METER_IDLE: COLORREF = rgb(0x9a, 0xa3, 0xaf);
 const COL_METER_HOT: COLORREF = rgb(0xe0, 0x4f, 0x5f);
+const COL_METER_MARK: COLORREF = rgb(0x37, 0x41, 0x51);
 
 thread_local! {
     // Read while painting, which can happen while the App is borrowed, so
@@ -106,6 +108,8 @@ struct SliderDef {
     hi: f32,
     unit: &'static str,
     integer: bool,
+    /// The lowest position reads "Off".
+    off_at_lo: bool,
     page: u8,
     get: fn(&Config) -> f32,
     set: fn(&mut Config, f32),
@@ -113,6 +117,9 @@ struct SliderDef {
 
 macro_rules! slider {
     ($field:ident, $label:ident, $help:ident, $lo:expr, $hi:expr, $unit:expr, $int:expr, $page:expr) => {
+        slider!($field, $label, $help, $lo, $hi, $unit, $int, $page, false)
+    };
+    ($field:ident, $label:ident, $help:ident, $lo:expr, $hi:expr, $unit:expr, $int:expr, $page:expr, $off:expr) => {
         SliderDef {
             label: S::$label,
             help: S::$help,
@@ -120,6 +127,7 @@ macro_rules! slider {
             hi: $hi,
             unit: $unit,
             integer: $int,
+            off_at_lo: $off,
             page: $page,
             get: |c| c.$field,
             set: |c, v| c.$field = v,
@@ -127,7 +135,7 @@ macro_rules! slider {
     };
 }
 
-const SLIDERS: [SliderDef; 11] = [
+const SLIDERS: [SliderDef; 12] = [
     slider!(monitor_gain_db, SettingsMonitorVolume, HelpMonitorGain, -40.0, 6.0, "dB", false, GENERAL),
     slider!(reduction_db, SettingsReduction, HelpReduction, 6.0, 45.0, "dB", false, ADVANCED),
     slider!(highpass_hz, SettingsHighpass, HelpHighpass, 20.0, 200.0, "Hz", true, ADVANCED),
@@ -135,12 +143,15 @@ const SLIDERS: [SliderDef; 11] = [
     slider!(makeup_gain_db, SettingsOutputGain, HelpMakeupGain, -12.0, 18.0, "dB", false, ADVANCED),
     slider!(gate_floor_db, SettingsGateFloor, HelpGateFloor, -80.0, -6.0, "dB", false, ADVANCED),
     slider!(vad_threshold_db, SettingsVadThreshold, HelpVadThreshold, 0.3, 5.0, "dB", false, ADVANCED),
+    // Its range is the level meters' range, so the mark on the input meter
+    // can always show where it is.
+    slider!(min_level_db, SettingsMinLevel, HelpMinLevel, MIN_LEVEL_OFF_DB, -20.0, "dBFS", true, ADVANCED, true),
     slider!(vad_hangover_ms, SettingsHangover, HelpHangover, 50.0, 700.0, "ms", true, ADVANCED),
     slider!(gate_attack_ms, SettingsAttack, HelpAttack, 1.0, 60.0, "ms", true, ADVANCED),
     slider!(gate_release_ms, SettingsRelease, HelpRelease, 30.0, 800.0, "ms", true, ADVANCED),
     slider!(deepfilter_limit_db, SettingsDeepFilterLimit, HelpDeepFilterLimit, 6.0, 100.0, "dB", true, ADVANCED),
 ];
-const SLIDER_DEEPFILTER: usize = 10;
+const SLIDER_DEEPFILTER: usize = 11;
 
 impl SliderDef {
     fn scale(&self) -> f32 {
@@ -157,7 +168,9 @@ impl SliderDef {
         ((pos as f32 / self.scale()) * 100.0).round() / 100.0
     }
     fn format(&self, v: f32) -> String {
-        if self.integer {
+        if self.off_at_lo && v <= self.lo + 1e-3 {
+            t(S::SettingsLevelOff).to_string()
+        } else if self.integer {
             format!("{} {}", v.round() as i32, self.unit)
         } else {
             format!("{:.1} {}", v, self.unit)
@@ -329,15 +342,26 @@ impl Builder<'_> {
 
 pub(crate) const METER_CLASS: &str = "HushMeter";
 
-/// Pack a level and a colour into the meter's user data.
-fn meter_value(level_db: f32, active: bool) -> isize {
-    let fraction = ((level_db - METER_FLOOR_DB) / -METER_FLOOR_DB).clamp(0.0, 1.0);
+fn meter_fraction(level_db: f32) -> f32 {
+    ((level_db - METER_FLOOR_DB) / -METER_FLOOR_DB).clamp(0.0, 1.0)
+}
+
+/// Pack a level, a colour and an optional mark into the meter's user data:
+/// the level in thousandths in the low 16 bits, the colour above it, and the
+/// mark's position plus one (0 for none) from bit 20.
+fn meter_value(level_db: f32, active: bool, mark_db: Option<f32>) -> isize {
     let colour = if level_db > -1.5 { 2 } else if active { 1 } else { 0 };
-    (fraction * 1000.0) as isize | colour << 16
+    let mark = mark_db.map_or(0, |m| (meter_fraction(m) * 1000.0) as isize + 1);
+    (meter_fraction(level_db) * 1000.0) as isize | colour << 16 | mark << 20
 }
 
 pub(crate) fn set_meter(hwnd: HWND, level_db: f32, active: bool) {
-    let v = meter_value(level_db, active);
+    set_meter_marked(hwnd, level_db, active, None);
+}
+
+/// A meter with a line at `mark_db`, such as the minimum voice level.
+pub(crate) fn set_meter_marked(hwnd: HWND, level_db: f32, active: bool, mark_db: Option<f32>) {
+    let v = meter_value(level_db, active, mark_db);
     unsafe {
         if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != v {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, v);
@@ -356,7 +380,7 @@ unsafe extern "system" fn meter_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
             GetClientRect(hwnd, &mut rc);
             let v = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
             let fraction = (v & 0xFFFF) as f32 / 1000.0;
-            let colour = match v >> 16 {
+            let colour = match (v >> 16) & 0xF {
                 2 => COL_METER_HOT,
                 1 => COL_METER_OK,
                 _ => COL_METER_IDLE,
@@ -369,6 +393,15 @@ unsafe extern "system" fn meter_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
             FillRect(hdc, &rest, b2);
             DeleteObject(b1);
             DeleteObject(b2);
+            let mark = (v >> 20) & 0xFFF;
+            if mark > 0 {
+                let width = (rc.right - rc.left).max(1);
+                let x = (rc.left + (width as f32 * (mark - 1) as f32 / 1000.0) as i32).min(rc.right - 2).max(rc.left);
+                let line = RECT { left: x, right: x + 2, ..rc };
+                let b3 = CreateSolidBrush(COL_METER_MARK);
+                FillRect(hdc, &line, b3);
+                DeleteObject(b3);
+            }
             EndPaint(hwnd, &ps);
             0
         }
@@ -476,7 +509,7 @@ pub(crate) fn dpi_scale() -> f32 {
 }
 
 const CLIENT_W: i32 = 560;
-const CLIENT_H: i32 = 630;
+const CLIENT_H: i32 = 657;
 
 impl App {
     pub fn open_settings(&mut self) {
@@ -809,8 +842,9 @@ impl App {
 
     fn tick_meters(&mut self) {
         let status = self.engine.status();
+        let mark = (self.cfg.min_level_db > MIN_LEVEL_OFF_DB).then_some(self.cfg.min_level_db);
         let Some(s) = &mut self.settings else { return };
-        set_meter(s.meter_in, status.in_level_db, true);
+        set_meter_marked(s.meter_in, status.in_level_db, true, mark);
         set_meter(s.meter_out, status.out_level_db, status.speech);
 
         let (head, colour, hint) = if let Some(err) = &status.error {
@@ -993,14 +1027,14 @@ fn build_controls(w: &mut SettingsWindow) {
     y += 132 + gap;
 
     b.page = ADVANCED;
-    b.group(t(S::SettingsGate), x0, y, gw, 214);
+    b.group(t(S::SettingsGate), x0, y, gw, 241);
     b.w.gate_check = b.check(t(S::SettingsGateEnabled), ix, y + 20, iw, ID_GATE, S::HelpGateEnabled);
     for (i, def) in SLIDERS[5..SLIDER_DEEPFILTER].iter().enumerate() {
         b.slider(def, ix, y + 44 + i as i32 * 27, iw);
     }
     b.page = ADVANCED;
-    b.hint(t(S::SettingsHoverSliders), ix, y + 180, iw, 30);
-    y += 214 + gap;
+    b.hint(t(S::SettingsHoverSliders), ix, y + 207, iw, 30);
+    y += 241 + gap;
 
     b.group(t(S::SettingsOther), x0, y, gw, 106);
     b.label(t(S::SettingsNeural), ix, y + 23, 150, 18, Some(S::HelpNeural));
